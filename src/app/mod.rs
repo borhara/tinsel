@@ -95,6 +95,7 @@
 //! exactly what it shows. When stdout isn't a terminal, [`run`] prints that one frame and
 //! returns.
 
+mod calendar;
 mod canvas;
 mod clock;
 mod field;
@@ -119,6 +120,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+pub use calendar::Calendar;
 pub use canvas::Canvas;
 pub use clock::{Stopwatch, Timer};
 pub use field::{Edit, History, TextInput};

@@ -1,6 +1,7 @@
 //! Dates, picked from a calendar or typed.
 
 use super::*;
+use crate::Rgb;
 
 /// A calendar date, as returned by [`date`]. Shown and parsed as `YYYY-MM-DD`.
 ///
@@ -102,14 +103,31 @@ impl Date {
         Some(Date { year, month, day })
     }
 
-    /// `n` days on, or the same day if that would leave the years an `i32` can hold.
-    pub(super) fn add_days(self, n: i64) -> Date {
+    /// `n` days on (back, for less than 0), or the same day if that would leave the years an
+    /// `i32` can hold.
+    ///
+    /// ```
+    /// use tinsel::prompt::Date;
+    ///
+    /// let day = Date::new(2026, 12, 31).unwrap();
+    /// assert_eq!(day.add_days(1), Date::new(2027, 1, 1).unwrap());
+    /// ```
+    #[must_use]
+    pub fn add_days(self, n: i64) -> Date {
         self.days().checked_add(n).and_then(Date::from_days).unwrap_or(self)
     }
 
     /// The same day `n` months on, or the month's last day if it's shorter. Stays put if
     /// that would leave the years an `i32` can hold.
-    pub(super) fn add_months(self, n: i32) -> Date {
+    ///
+    /// ```
+    /// use tinsel::prompt::Date;
+    ///
+    /// let day = Date::new(2026, 1, 31).unwrap();
+    /// assert_eq!(day.add_months(1), Date::new(2026, 2, 28).unwrap());
+    /// ```
+    #[must_use]
+    pub fn add_months(self, n: i32) -> Date {
         // in i64, where no i32 year and month count can overflow
         let m = i64::from(self.year) * 12 + i64::from(self.month) - 1 + i64::from(n);
         let Ok(year) = i32::try_from(m.div_euclid(12)) else {
@@ -123,8 +141,8 @@ impl Date {
         }
     }
 
-    /// 0 for Monday through 6 for Sunday.
-    pub(super) fn weekday(self) -> usize {
+    /// The day of the week, 0 for Monday through 6 for Sunday.
+    pub fn weekday(self) -> usize {
         // 1970-01-01 was a Thursday
         (self.days() + 3).rem_euclid(7) as usize
     }
@@ -208,27 +226,35 @@ pub fn date(question: &str, default: Option<Date>) -> Result<Date> {
 
 /// A month laid out Monday to Sunday, the chosen day as a pill and today underlined.
 pub(super) fn calendar(at: Date, today: Date) -> Vec<String> {
+    month(at, today, "    ", &[])
+}
+
+/// [`calendar`], each line starting with `indent`, and the days in `marks` in their colours.
+pub(crate) fn month(at: Date, today: Date, indent: &str, marks: &[(Date, Rgb)]) -> Vec<String> {
     let first = Date { day: 1, ..at };
     // a Date's month is always 1-12, but a calendar is no reason to panic
     let name = MONTHS.get(usize::from(at.month).wrapping_sub(1)).unwrap_or(&"");
     let title = format!("{name} {}", at.year);
     let mut lines = vec![
-        format!("       {}", paint(TEXT, &title)),
-        format!("    {}", paint(MUTED, " Mo  Tu  We  Th  Fr  Sa  Su")),
+        format!("{indent}   {}", paint(TEXT, &title)),
+        format!("{indent}{}", paint(MUTED, " Mo  Tu  We  Th  Fr  Sa  Su")),
     ];
-    let mut row = "    ".to_string() + &"    ".repeat(first.weekday());
+    let mut row = indent.to_string() + &"    ".repeat(first.weekday());
     for day in 1..=days_in_month(at.year, at.month) {
         let d = Date { day, ..at };
         let num = format!("{day:>2}");
+        let mark = marks.iter().rev().find(|(m, _)| *m == d).map(|(_, c)| *c);
         row += &if d == at {
             paint_on(ROSE, mix(TRACK, ROSE, 0.28), &format!(" {num} "))
         } else if d == today {
-            format!(" {} ", underline(&paint(ROSE, &num)))
+            format!(" {} ", underline(&paint(mark.unwrap_or(ROSE), &num)))
+        } else if let Some(color) = mark {
+            format!(" {} ", bold(&paint(color, &num)))
         } else {
             format!(" {} ", paint(SOFT, &num))
         };
         if d.weekday() == 6 {
-            lines.push(std::mem::replace(&mut row, "    ".into()));
+            lines.push(std::mem::replace(&mut row, indent.into()));
         }
     }
     if row.trim() != "" {

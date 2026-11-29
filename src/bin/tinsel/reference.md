@@ -3667,6 +3667,66 @@ editor, a shell), then takes it again and redraws.
 exactly what it shows. When stdout isn't a terminal, `run` prints that one frame and
 returns.
 
+## Calendar
+
+`tinsel::app::Calendar` · struct
+
+```rust
+pub struct Calendar
+```
+
+A month laid out Monday to Sunday, as `prompt::date` shows it: the
+chosen day as a pill, today underlined, and any days you `mark` in a
+colour of their own, for what's on. Keep the chosen `Date` in your app and move it with
+`Calendar::handle`.
+
+```rust
+use tinsel::app::{Calendar, Event, Frame, Key, Keymap};
+use tinsel::prompt::Date;
+use tinsel::Rgb;
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut day = Date::new(2026, 12, 4).unwrap();
+Calendar::handle(&mut day, &Event::Key(Key::Down), Keymap::Vim);
+assert_eq!(day, Date::new(2026, 12, 11).unwrap());
+
+let release = Date::new(2026, 12, 18).unwrap();
+let calendar = Calendar::new(day).mark(release, Rgb(140, 200, 160));
+let mut frame = Frame::new(28, 8);
+frame.render(frame.area(), calendar);
+assert_eq!(frame.snapshot().plain().lines().next(), Some("   December 2026"));
+```
+
+**Methods**
+
+```rust
+pub fn new(at: Date) -> Self
+```
+
+The month `at` is in, with `at` chosen.
+
+```rust
+pub fn today(mut self, today: Date) -> Self
+```
+
+Which day is underlined as today: `Date::today` unless this says otherwise, for tests
+and for calendars somewhere else in the world.
+
+```rust
+pub fn mark(mut self, day: Date, color: Rgb) -> Self
+```
+
+Show `day` in `color`. A day marked twice takes the colour it was marked with last.
+
+```rust
+pub fn handle(day: &mut Date, event: &Event, keymap: Keymap) -> bool
+```
+
+Move `day` in response to an event, as `prompt::date` does: ←→ a
+day, ↑↓ a week, Page Up/Down a month, Home and End to the month's first and last
+days, and with `Keymap::Vim` h/j/k/l, `` `` a month and `t` back to today. Returns
+whether it moved.
+
 ## Canvas
 
 `tinsel::app::Canvas` · struct
@@ -8315,6 +8375,40 @@ pub fn today() -> Date
 ```
 
 Today, in the local time zone where that can be found (Unix), otherwise in UTC.
+
+```rust
+pub fn add_days(self, n: i64) -> Date
+```
+
+`n` days on (back, for less than 0), or the same day if that would leave the years an
+`i32` can hold.
+
+```rust
+use tinsel::prompt::Date;
+
+let day = Date::new(2026, 12, 31).unwrap();
+assert_eq!(day.add_days(1), Date::new(2027, 1, 1).unwrap());
+```
+
+```rust
+pub fn add_months(self, n: i32) -> Date
+```
+
+The same day `n` months on, or the month's last day if it's shorter. Stays put if
+that would leave the years an `i32` can hold.
+
+```rust
+use tinsel::prompt::Date;
+
+let day = Date::new(2026, 1, 31).unwrap();
+assert_eq!(day.add_months(1), Date::new(2026, 2, 28).unwrap());
+```
+
+```rust
+pub fn weekday(self) -> usize
+```
+
+The day of the week, 0 for Monday through 6 for Sunday.
 
 ## date
 
