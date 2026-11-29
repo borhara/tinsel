@@ -402,7 +402,7 @@ The [`examples`](examples) are small and meant to be copied. Run any of them wit
 
 | | |
 |---|---|
-| **live work** | `Live` step lists with sub-steps, parallel steps and `log` · skipped, cancelled and waiting steps · `Region` for any block · commands as steps with timeouts and retries · `timeline` · `spin` / `try_spin` · `Progress` with rate and time left, unknown or growing totals · `.progress()` on any iterator · bars as a line or a `waveform` · seven `Spinner`s (`sparkle` twinkles, and is the default) |
+| **live work** | `Live` step lists with sub-steps, parallel steps and `log` · skipped, cancelled and waiting steps · `Region` for any block · commands as steps with timeouts and retries · `timeline` · `spin` / `try_spin` · `Progress` with rate and time left, unknown or growing totals · `.progress()` on any iterator · bars as a line or a `waveform` · 29 `Spinner`s (`sparkle` twinkles, and is the default; the classics like `braille` and `bar` are there too) or `Spinner::custom` frames of your own |
 | **messages** | `success` · `info` · `warn` · `error` · `hint` · `counter` · `title` · `rule` · `callout` · `Report` (with code excerpts) |
 | **data** | `Table` (numbers right-align and sort by value, units and all; borders, wrapping, footers, highlighted rows) · `Tree` · `pairs` · `columns` |
 | **charts** | `sparkline` · `bars` · `meter` · `histogram` · `heatmap` |
