@@ -1,0 +1,3 @@
+# turns on tinsel's bench_diff, which these benches time
+[build]
+rustflags = ["--cfg", "tinsel_bench"]

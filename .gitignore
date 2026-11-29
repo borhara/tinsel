@@ -24,3 +24,4 @@ lcov.info
 
 # Written by scripts/screenshots.sh when Chrome is missing
 /docs/*.html
+/bench/target

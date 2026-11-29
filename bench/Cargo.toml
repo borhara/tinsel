@@ -1,0 +1,15 @@
+[package]
+name = "tinsel-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# its own workspace, so tinsel's builds never see ratatui
+[workspace]
+
+[dependencies]
+ratatui = { version = "0.30.2", features = ["unstable-backend-writer"] }
+tinsel = { path = ".." }
+
+[profile.release]
+debug = true
