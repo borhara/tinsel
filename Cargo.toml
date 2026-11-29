@@ -15,6 +15,10 @@ exclude = ["/.tangled", "/docs", "/scripts", "demo.tape", "demo.gif", "release-p
 
 [dependencies]
 
+[lints.rust]
+# set by bench/, which times tinsel against other crates
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinsel_bench)"] }
+
 [features]
 # decoding JPEG and GIF, so kitty can show them as well as PNG
 decode = []

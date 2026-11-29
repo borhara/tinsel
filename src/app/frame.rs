@@ -1259,6 +1259,20 @@ impl Frame {
         out
     }
 
+    /// [`diff`](Frame::diff), for bench/ to time against other crates without a terminal.
+    #[cfg(tinsel_bench)]
+    #[doc(hidden)]
+    pub fn bench_diff(&self, prev: Option<&Frame>) -> String {
+        self.diff(prev)
+    }
+
+    /// [`renew`](Frame::renew), for bench/ to reuse frames as an app's loop does.
+    #[cfg(tinsel_bench)]
+    #[doc(hidden)]
+    pub fn bench_renew(self, width: usize, height: usize) -> Frame {
+        self.renew(width, height)
+    }
+
     fn push_whole_row(&self, y: usize, out: &mut String) {
         let _ = write!(out, "\x1b[{};1H\x1b[0m", y + 1);
         self.push_row(y, out);
