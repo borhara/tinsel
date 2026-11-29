@@ -51,7 +51,10 @@ fn help() -> Help {
     )
     .command("doctor", "what tinsel decided about this terminal, and why")
     .command("help", "this")
-    .flag("--spinner <NAME>", "sparkle, dots, comet, wave, arc, orbit or pulse")
+    .flag(
+        "--spinner <NAME>",
+        "sparkle (the default), braille, bar or any `tinsel showcase spinners` shows",
+    )
     .flag("--theme <light|dark>", "preview the other theme")
     .flag(
         "--accent <NAME>",
@@ -426,19 +429,28 @@ fn accents_section() {
 }
 
 fn spinners_section() {
+    // three per row, each spinner and its name in its own column
+    const CELL: usize = 22;
+    let named: Vec<Spinner> = Spinner::named().collect();
     animate(4.0, |t| {
-        Spinner::ALL
-            .iter()
-            .map(|sp| {
-                let pad = " ".repeat(6 - sp.width());
-                let default = if *sp == Spinner::default() { "  (default)" } else { "" };
-                format!(
-                    "  {}{pad}{}{}",
-                    sp.frame(t),
-                    paint(palette::TEXT, &format!("{:<7}", sp.name())),
-                    paint(palette::MUTED, default)
-                )
+        named
+            .chunks(3)
+            .map(|row| {
+                row.iter()
+                    .map(|sp| {
+                        let pad = " ".repeat(7usize.saturating_sub(sp.width()));
+                        let name = if *sp == Spinner::default() {
+                            format!("{} {}", sp.name(), paint(palette::MUTED, "*"))
+                        } else {
+                            sp.name().to_string()
+                        };
+                        let gap = " ".repeat(CELL.saturating_sub(7 + tinsel::text::width(&name)));
+                        format!("{}{pad}{}{gap}", sp.frame(t), paint(palette::TEXT, &name))
+                    })
+                    .collect::<String>()
             })
+            .map(|line| format!("  {}", line.trim_end()))
+            .chain([String::new(), format!("  {}", paint(palette::MUTED, "* the default"))])
             .collect::<Vec<_>>()
             .join("\n")
     });
@@ -941,7 +953,7 @@ fn prompts() {
         .unwrap_or_else(|e| quit(e));
     let _token = prompt::password("API token").unwrap_or_else(|e| quit(e));
     let replicas: u32 = prompt::number("Replicas", Some(2)).unwrap_or_else(|e| quit(e));
-    let spinners: Vec<&str> = Spinner::ALL.iter().map(|s| s.name()).collect();
+    let spinners: Vec<&str> = Spinner::named().map(|s| s.name()).collect();
     let pick = prompt::select("Spinner", &spinners).unwrap_or_else(|e| quit(e));
     let regions = [
         "us-east-1",
