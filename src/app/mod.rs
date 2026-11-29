@@ -108,6 +108,7 @@ mod overlay;
 pub(crate) mod schedule;
 mod scroll;
 mod textarea;
+mod tree;
 mod widgets;
 
 use std::io::{self, Write};
@@ -126,6 +127,7 @@ pub use notation::ParseKeyError;
 pub use overlay::{Modal, Toasts};
 pub use scroll::{Scroll, ScrollView};
 pub use textarea::{Position, TextArea};
+pub use tree::{TreeState, TreeView};
 pub use widgets::{Footer, List, Loading, Panel, Plot, Scrollbar, Sparkles, Stat, Tabs, Widget, big, hints};
 
 use crate::block::Block;

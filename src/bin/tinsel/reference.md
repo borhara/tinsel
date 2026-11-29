@@ -2180,6 +2180,33 @@ pub fn leaf(self, label: impl Into<String>) -> Self
 Add a child with no children.
 
 ```rust
+pub fn label(&self) -> &str
+```
+
+Its label.
+
+```rust
+pub fn children(&self) -> &[Tree]
+```
+
+Its children, in the order they were added.
+
+```rust
+pub fn get(&self, path: &[usize]) -> Option<&Tree>
+```
+
+The branch at `path`, the index of each child on the way down: itself for `[]`, its
+second child's first for `[1, 0]`. `None` if there's no branch there.
+
+```rust
+use tinsel::Tree;
+
+let tree = Tree::new("my-app").child(Tree::new("src").leaf("main.rs"));
+assert_eq!(tree.get(&[0, 0]).map(Tree::label), Some("main.rs"));
+assert!(tree.get(&[1]).is_none());
+```
+
+```rust
 pub fn lines(&self) -> Block
 ```
 
@@ -6012,6 +6039,149 @@ text.handle(&Event::Key(Key::Backspace));
 assert_eq!(text.value(), "onetwo");
 assert!(!text.handle(&Event::Key(Key::Esc)));
 ```
+
+## TreeState
+
+`tinsel::app::TreeState` · struct
+
+```rust
+pub struct TreeState
+```
+
+Where the cursor is in a `TreeView` and which branches are open: the tree's state. Keep
+one in your app beside the `Tree`, move it in `event`, and hand it
+to the view in `view`.
+
+Branches are found by their path, the index of each child on the way down from the root,
+so the cursor stays on the same branch as others above it open and close.
+
+```rust
+use tinsel::Tree;
+use tinsel::app::{Event, Key, TreeState};
+
+let tree = Tree::new("my-app").child(Tree::new("src").leaf("main.rs")).leaf("README.md");
+let mut state = TreeState::new();
+state.handle(&tree, &Event::Key(Key::Down));
+state.handle(&tree, &Event::Key(Key::Right));
+state.handle(&tree, &Event::Key(Key::Right));
+assert_eq!(state.selected(), &[0, 0]);
+assert_eq!(state.selected_in(&tree).map(Tree::label), Some("main.rs"));
+```
+
+**Methods**
+
+```rust
+pub fn new() -> Self
+```
+
+The cursor on the root, every branch closed.
+
+```rust
+pub fn keymap(mut self, keymap: Keymap) -> Self
+```
+
+Which keys move the cursor: vim's h/j/k/l and g/G as well as the arrows unless this
+says `Keymap::Arrows`.
+
+```rust
+pub fn selected(&self) -> &[usize]
+```
+
+The path to the branch the cursor is on: empty for the root, `[1, 0]` for the first
+child of the root's second.
+
+```rust
+pub fn selected_in<'t>(&self, tree: &'t Tree) -> Option<&'t Tree>
+```
+
+The branch the cursor is on in `tree`, if it's still there.
+
+```rust
+pub fn select(&mut self, path: &[usize])
+```
+
+Put the cursor on the branch at `path`, opening every branch on the way to it.
+
+```rust
+pub fn is_open(&self, path: &[usize]) -> bool
+```
+
+Whether the branch at `path` is open. The root always is.
+
+```rust
+pub fn set_open(&mut self, path: &[usize], open: bool)
+```
+
+Open the branch at `path`, or close it.
+
+```rust
+pub fn open_all(&mut self, tree: &Tree)
+```
+
+Open every branch of `tree`.
+
+```rust
+pub fn close_all(&mut self)
+```
+
+Close every branch, leaving the cursor on whichever of the root's children held it.
+
+```rust
+pub fn handle(&mut self, tree: &Tree, event: &Event) -> bool
+```
+
+Move through `tree` in response to an event: ↑↓ (and the rest `navigate`
+knows) a row at a time, → to open a branch or step into it, ← to close it or step out
+to its parent, Enter or Space to open or close it. Returns whether anything changed.
+
+## TreeView
+
+`tinsel::app::TreeView` · struct
+
+```rust
+pub struct TreeView<'a>
+```
+
+A `Tree` to move through: branches open and close with ← → (or Enter), the cursor row
+lit up, scrolling to keep it in view, guides drawn as a printed tree draws them.
+
+```rust
+use tinsel::Tree;
+use tinsel::app::{Frame, TreeState, TreeView};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let tree = Tree::new("my-app").child(Tree::new("src").leaf("main.rs")).leaf("README.md");
+let mut state = TreeState::new();
+state.select(&[0, 0]);
+let mut frame = Frame::new(20, 4);
+frame.render(frame.area(), TreeView::new(&tree).state(&state));
+assert_eq!(
+    frame.snapshot().plain(),
+    "  ▾ my-app\n  ├─▾ src\n› │ └─ main.rs\n  └─ README.md"
+);
+```
+
+**Methods**
+
+```rust
+pub fn new(tree: &'a Tree) -> Self
+```
+
+A view of `tree`, the cursor on its root and every branch closed until it's given a
+`state`.
+
+```rust
+pub fn state(mut self, state: &'a TreeState) -> Self
+```
+
+Where the cursor is and which branches are open.
+
+```rust
+pub fn focused(mut self, focused: bool) -> Self
+```
+
+Whether the view has the keys: when it doesn't, the cursor row is drawn quieter, for an
+app with several panels. Focused unless this says otherwise.
 
 ## Footer
 

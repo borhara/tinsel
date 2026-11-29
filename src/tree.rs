@@ -41,6 +41,30 @@ impl Tree {
         self.child(Tree::new(label))
     }
 
+    /// Its label.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Its children, in the order they were added.
+    pub fn children(&self) -> &[Tree] {
+        &self.children
+    }
+
+    /// The branch at `path`, the index of each child on the way down: itself for `[]`, its
+    /// second child's first for `[1, 0]`. `None` if there's no branch there.
+    ///
+    /// ```
+    /// use tinsel::Tree;
+    ///
+    /// let tree = Tree::new("my-app").child(Tree::new("src").leaf("main.rs"));
+    /// assert_eq!(tree.get(&[0, 0]).map(Tree::label), Some("main.rs"));
+    /// assert!(tree.get(&[1]).is_none());
+    /// ```
+    pub fn get(&self, path: &[usize]) -> Option<&Tree> {
+        path.iter().try_fold(self, |tree, &i| tree.children.get(i))
+    }
+
     /// The tree as lines.
     pub fn lines(&self) -> Block {
         let mut out = vec![format!("  {}", paint(ROSE, &self.label))];
