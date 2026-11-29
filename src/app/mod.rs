@@ -96,6 +96,7 @@
 //! returns.
 
 mod canvas;
+mod clock;
 mod field;
 mod frame;
 mod glyphs;
@@ -118,6 +119,7 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 pub use canvas::Canvas;
+pub use clock::{Stopwatch, Timer};
 pub use field::{Edit, History, TextInput};
 pub use frame::{CursorShape, Frame, TerminalCursor};
 pub use grid::{Grid, GridState};

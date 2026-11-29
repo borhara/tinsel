@@ -3753,6 +3753,200 @@ pub fn label(mut self, at: (f64, f64), text: impl Into<String>, color: Rgb) -> S
 Text with its first letter in the cell at `at`, drawn over the dots. Styled text is
 fine, and `color` is for what isn't styled.
 
+## Stopwatch
+
+`tinsel::app::Stopwatch` · struct
+
+```rust
+pub struct Stopwatch
+```
+
+Time counted up while it runs, kept as seconds on the app's clock (`app::time`)
+so it carries on counting between frames without the app doing anything. Start and stop
+it in `event` and draw it in `view`: it reads
+`0:07.3`, large when there's room, and asks for frames only while it's running.
+
+```rust
+use tinsel::app::{Frame, Stopwatch};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut watch = Stopwatch::new();
+watch.start_at(0.0);
+let mut frame = Frame::new(10, 1).at(7.35);
+frame.render(frame.area(), &watch);
+assert_eq!(frame.snapshot().plain(), "0:07.3");
+assert!(frame.wants_redraw());
+```
+
+**Methods**
+
+```rust
+pub fn new() -> Self
+```
+
+A stopwatch at zero, stopped.
+
+```rust
+pub fn start(&mut self)
+```
+
+Start counting from now, carrying on from wherever it stopped.
+
+```rust
+pub fn stop(&mut self)
+```
+
+Stop counting, keeping the time so far.
+
+```rust
+pub fn toggle(&mut self)
+```
+
+Start it if it's stopped and stop it if it's running, as a space bar would.
+
+```rust
+pub fn reset(&mut self)
+```
+
+Back to zero, stopped.
+
+```rust
+pub fn running(&self) -> bool
+```
+
+Whether it's counting.
+
+```rust
+pub fn elapsed(&self) -> Duration
+```
+
+How long it's counted, up to now.
+
+```rust
+pub fn start_at(&mut self, now: f64)
+```
+
+`start` at `now` seconds on the app's clock, for tests.
+
+```rust
+pub fn stop_at(&mut self, now: f64)
+```
+
+`stop` at `now` seconds on the app's clock, for tests.
+
+```rust
+pub fn toggle_at(&mut self, now: f64)
+```
+
+`toggle` at `now` seconds on the app's clock, for tests.
+
+```rust
+pub fn seconds_at(&self, now: f64) -> f64
+```
+
+Seconds counted by `now` on the app's clock.
+
+## Timer
+
+`tinsel::app::Timer` · struct
+
+```rust
+pub struct Timer
+```
+
+Time counted down from a length you give it, then done: a `Stopwatch` that knows when
+to stop. It reads what's left (`4:59.9`), large when there's room, with a bar under it
+emptying as it goes, and turns sage when it's done. Like a stopwatch, it asks for frames
+only while it runs, and asks for the one where it finishes, so an app's
+`view` sees `done` on time.
+
+```rust
+use std::time::Duration;
+use tinsel::app::{Frame, Timer};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut tea = Timer::new(Duration::from_secs(180));
+tea.start_at(0.0);
+let mut frame = Frame::new(10, 1).at(60.0);
+frame.render(frame.area(), &tea);
+assert_eq!(frame.snapshot().plain(), "2:00.0");
+assert!(!tea.done_at(179.9) && tea.done_at(180.0));
+```
+
+**Methods**
+
+```rust
+pub fn new(length: Duration) -> Self
+```
+
+A timer for `length`, stopped at the start.
+
+```rust
+pub fn start(&mut self)
+```
+
+Start counting down from now, carrying on from wherever it stopped.
+
+```rust
+pub fn stop(&mut self)
+```
+
+Stop counting down, keeping what's left.
+
+```rust
+pub fn toggle(&mut self)
+```
+
+Start it if it's stopped and stop it if it's running.
+
+```rust
+pub fn reset(&mut self)
+```
+
+Back to its whole length, stopped.
+
+```rust
+pub fn running(&self) -> bool
+```
+
+Whether it's counting down: not once it's done.
+
+```rust
+pub fn done(&self) -> bool
+```
+
+Whether it's run its whole length.
+
+```rust
+pub fn remaining(&self) -> Duration
+```
+
+What's left of it, now.
+
+```rust
+pub fn start_at(&mut self, now: f64)
+```
+
+`start` at `now` seconds on the app's clock, for tests.
+
+```rust
+pub fn stop_at(&mut self, now: f64)
+```
+
+`stop` at `now` seconds on the app's clock, for tests.
+
+```rust
+pub fn done_at(&self, now: f64) -> bool
+```
+
+`done` at `now` seconds on the app's clock.
+
+```rust
+pub fn remaining_at(&self, now: f64) -> f64
+```
+
+Seconds left at `now` on the app's clock.
+
 ## Edit
 
 `tinsel::app::Edit` · enum
