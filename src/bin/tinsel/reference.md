@@ -6052,6 +6052,55 @@ pub fn showing(&self, seconds: f64) -> bool
 
 Whether any toast is still showing at `seconds`.
 
+## Pages
+
+`tinsel::app::Pages` · struct
+
+```rust
+pub struct Pages
+```
+
+Which page of several is showing: a dot for each page with the one showing lit up, or
+`3 / 12` when there are too many dots for the room. Keep the page in your app, move it
+with `navigate` (or ← →), and take the items it shows with
+`Pages::items`.
+
+```rust
+use tinsel::app::{Frame, Pages};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let files: Vec<u32> = (0..23).collect();
+let pages = Pages::count(files.len(), 10);
+assert_eq!(pages, 3);
+assert_eq!(&files[Pages::items(2, 10, files.len())], &[20, 21, 22]);
+
+let mut frame = Frame::new(12, 1);
+frame.render(frame.area(), Pages::new(1, pages));
+assert_eq!(frame.snapshot().plain(), "○ ● ○");
+```
+
+**Methods**
+
+```rust
+pub fn new(page: usize, total: usize) -> Self
+```
+
+Page `page` (from 0) of `total` showing.
+
+```rust
+pub fn count(len: usize, per_page: usize) -> usize
+```
+
+How many pages `len` items take, `per_page` to a page: at least one, so an empty list
+still has a page to show it's empty on.
+
+```rust
+pub fn items(page: usize, per_page: usize, len: usize) -> Range<usize>
+```
+
+The items on page `page` of `len` items, `per_page` to a page, to slice the list with.
+Past the last page, the range is empty.
+
 ## Scroll
 
 `tinsel::app::Scroll` · struct
