@@ -162,7 +162,7 @@ pub use term::width as terminal_width;
 pub use term::{CtrlC, set_ctrl_c};
 pub use tree::Tree;
 pub use watch::set_focus;
-pub use widgets::{BarStyle, Card, Label, Spinner, bar, waveform};
+pub use widgets::{BarStyle, Card, Label, Spinner, SpinnerFrames, bar, waveform};
 
 /// What [`Live`] displays have learned about how long steps take, as a table per program:
 /// recent runs as a sparkline, the usual time, the last run, and whether it was unusually

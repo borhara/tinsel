@@ -1119,6 +1119,144 @@ Pulse,
 
 One dot slowly breathing in size and colour, flashing a star at its brightest.
 
+```rust
+Glitter,
+```
+
+Five cells of glitter, each catching the light now and then.
+
+```rust
+Heartbeat,
+```
+
+A heart beating twice, then resting.
+
+```rust
+Braille,
+```
+
+A dot running round a braille cell: the spinner most terminal tools use.
+
+```rust
+Line,
+```
+
+`- \ | /`, the oldest spinner there is.
+
+```rust
+Bounce,
+```
+
+A dot dropping down a braille cell and climbing back up.
+
+```rust
+Pipe,
+```
+
+A box-drawing joint turning: `┤ ┘ ┴ └ ├ ┌ ┬ ┐`.
+
+```rust
+Corners,
+```
+
+A filled quarter going round a square.
+
+```rust
+Halves,
+```
+
+A circle half dark, the dark half turning.
+
+```rust
+Triangle,
+```
+
+A triangle turning in its cell.
+
+```rust
+Arrows,
+```
+
+An arrow turning round the compass.
+
+```rust
+Grow,
+```
+
+A bar growing to full height and shrinking again.
+
+```rust
+Fill,
+```
+
+A cell filling from the left and emptying again.
+
+```rust
+Shade,
+```
+
+A cell fading through shades of grey and back.
+
+```rust
+Quadrants,
+```
+
+A quarter of a cell going round its corners.
+
+```rust
+Star,
+```
+
+A star with its points growing and shrinking.
+
+```rust
+Bar,
+```
+
+`[=   ]`: a block bouncing between brackets.
+
+```rust
+Ellipsis,
+```
+
+Dots appearing one by one: `.`, `..`, `...`.
+
+```rust
+Point,
+```
+
+A dot travelling along three.
+
+```rust
+Blocks,
+```
+
+A row of blocks filling up and starting over.
+
+```rust
+Flip,
+```
+
+A line flipping over: `_ - ' ´ - _`.
+
+```rust
+Balloon,
+```
+
+A balloon blowing up and popping: `. o O @ *`.
+
+```rust
+Letters,
+```
+
+`d q p b`, a letter turning over and over.
+
+```rust
+Custom(SpinnerFrames),
+```
+
+A spinner of your own frames: see `Spinner::custom`.
+
 **Methods**
 
 ```rust
@@ -1133,7 +1271,65 @@ pub const ALL: [Spinner; 7] = [
     ]
 ```
 
-Every spinner, in the order the showcase lists them.
+tinsel's own spinners, in the order the showcase lists them. The classics are in
+`CLASSIC`, and `named` gives both.
+
+```rust
+pub const CLASSIC: &'static [Spinner] = &[
+        Spinner::Glitter,
+        Spinner::Heartbeat,
+        Spinner::Braille,
+        Spinner::Line,
+        Spinner::Bounce,
+        Spinner::Pipe,
+        Spinner::Corners,
+        Spinner::Halves,
+        Spinner::Triangle,
+        Spinner::Arrows,
+        Spinner::Grow,
+        Spinner::Fill,
+        Spinner::Shade,
+        Spinner::Quadrants,
+        Spinner::Star,
+        Spinner::Bar,
+        Spinner::Ellipsis,
+        Spinner::Point,
+        Spinner::Blocks,
+        Spinner::Flip,
+        Spinner::Balloon,
+        Spinner::Letters,
+    ]
+```
+
+The classic spinners terminal tools have always used (`Braille`,
+`Line`, `Bar` and the rest), drawn in tinsel's
+colours, after tinsel's own in `ALL` and `Glitter`
+and `Heartbeat`.
+
+```rust
+pub const fn custom(frames: &'static [&'static str], fps: u16) -> Spinner
+```
+
+A spinner showing `frames` in turn, `fps` of them a second, in tinsel's colours. Frames
+narrower than the widest are padded, so what follows the spinner never shifts.
+
+```rust
+use tinsel::Spinner;
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let moon = Spinner::custom(&["(", "|", ")", "|"], 4);
+assert_eq!(moon.frame(0.3).to_string(), "|");
+```
+
+**Panics**
+
+If `frames` is empty.
+
+```rust
+pub fn named() -> impl Iterator<Item = Spinner>
+```
+
+Every spinner with a name: `ALL`, then `CLASSIC`.
 
 ```rust
 pub fn name(self) -> &'static str
@@ -1158,6 +1354,16 @@ pub fn frame(self, t: f64) -> Line
 ```
 
 What the spinner looks like `t` seconds in. Call it every frame with the time so far.
+
+## SpinnerFrames
+
+`tinsel::SpinnerFrames` · struct
+
+```rust
+pub struct SpinnerFrames
+```
+
+The frames of a spinner of your own, from `Spinner::custom`.
 
 ## bar
 

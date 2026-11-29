@@ -53,10 +53,74 @@ pub enum Spinner {
     Orbit,
     /// One dot slowly breathing in size and colour, flashing a star at its brightest.
     Pulse,
+    /// Five cells of glitter, each catching the light now and then.
+    Glitter,
+    /// A heart beating twice, then resting.
+    Heartbeat,
+    /// A dot running round a braille cell.
+    Braille,
+    /// `- \ | /`, a line turning.
+    Line,
+    /// A dot dropping down a braille cell and climbing back up.
+    Bounce,
+    /// A box-drawing joint turning: `┤ ┘ ┴ └ ├ ┌ ┬ ┐`.
+    Pipe,
+    /// A filled quarter going round a square.
+    Corners,
+    /// A circle half dark, the dark half turning.
+    Halves,
+    /// A triangle turning in its cell.
+    Triangle,
+    /// An arrow turning round the compass.
+    Arrows,
+    /// A bar growing to full height and shrinking again.
+    Grow,
+    /// A cell filling from the left and emptying again.
+    Fill,
+    /// A cell fading through shades of grey and back.
+    Shade,
+    /// A quarter of a cell going round its corners.
+    Quadrants,
+    /// A star with its points growing and shrinking.
+    Star,
+    /// `[=   ]`: a block bouncing between brackets.
+    Bar,
+    /// Dots appearing one by one: `.`, `..`, `...`.
+    Ellipsis,
+    /// A dot travelling along three.
+    Point,
+    /// A row of blocks filling up and starting over.
+    Blocks,
+    /// A line flipping over: `_ - ' ´ - _`.
+    Flip,
+    /// A balloon blowing up and popping: `. o O @ *`.
+    Balloon,
+    /// `d q p b`, a letter turning over and over.
+    Letters,
+    /// A spinner of your own frames: see [`Spinner::custom`].
+    Custom(SpinnerFrames),
 }
 
+/// The frames of a spinner of your own, from [`Spinner::custom`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SpinnerFrames {
+    frames: &'static [&'static str],
+    fps: u16,
+}
+
+/// One of the classic spinners: its frames, how many a second, and frames of the same width
+/// in ASCII, for terminals where the others won't do.
+struct Classic {
+    frames: &'static [&'static str],
+    fps: f64,
+    ascii: &'static [&'static str],
+}
+
+const TURN: &[&str] = &["|", "/", "-", "\\"];
+
 impl Spinner {
-    /// Every spinner, in the order the showcase lists them.
+    /// tinsel's own spinners, in the order the showcase lists them. The classics are in
+    /// [`CLASSIC`](Spinner::CLASSIC), and [`named`](Spinner::named) gives both.
     pub const ALL: [Spinner; 7] = [
         Spinner::Sparkle,
         Spinner::Dots,
@@ -66,6 +130,131 @@ impl Spinner {
         Spinner::Orbit,
         Spinner::Pulse,
     ];
+
+    /// The classic spinners ([`Braille`](Spinner::Braille), [`Line`](Spinner::Line),
+    /// [`Bar`](Spinner::Bar) and the rest), drawn in tinsel's colours, after tinsel's own in
+    /// [`ALL`](Spinner::ALL) and [`Glitter`](Spinner::Glitter) and [`Heartbeat`](Spinner::Heartbeat).
+    pub const CLASSIC: &'static [Spinner] = &[
+        Spinner::Glitter,
+        Spinner::Heartbeat,
+        Spinner::Braille,
+        Spinner::Line,
+        Spinner::Bounce,
+        Spinner::Pipe,
+        Spinner::Corners,
+        Spinner::Halves,
+        Spinner::Triangle,
+        Spinner::Arrows,
+        Spinner::Grow,
+        Spinner::Fill,
+        Spinner::Shade,
+        Spinner::Quadrants,
+        Spinner::Star,
+        Spinner::Bar,
+        Spinner::Ellipsis,
+        Spinner::Point,
+        Spinner::Blocks,
+        Spinner::Flip,
+        Spinner::Balloon,
+        Spinner::Letters,
+    ];
+
+    /// A spinner showing `frames` in turn, `fps` of them a second, in tinsel's colours. Frames
+    /// narrower than the widest are padded, so what follows the spinner never shifts.
+    ///
+    /// ```
+    /// use tinsel::Spinner;
+    ///
+    /// tinsel::set_color_mode(tinsel::ColorMode::None);
+    /// let moon = Spinner::custom(&["(", "|", ")", "|"], 4);
+    /// assert_eq!(moon.frame(0.3).to_string(), "|");
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `frames` is empty.
+    pub const fn custom(frames: &'static [&'static str], fps: u16) -> Spinner {
+        assert!(!frames.is_empty(), "a spinner needs at least one frame");
+        Spinner::Custom(SpinnerFrames {
+            frames,
+            fps: if fps == 0 { 1 } else { fps },
+        })
+    }
+
+    /// Every spinner with a name: [`ALL`](Spinner::ALL), then [`CLASSIC`](Spinner::CLASSIC).
+    pub fn named() -> impl Iterator<Item = Spinner> {
+        Spinner::ALL.into_iter().chain(Spinner::CLASSIC.iter().copied())
+    }
+
+    /// The frames of one of the classic spinners.
+    fn classic(self) -> Option<Classic> {
+        let (frames, fps, ascii): (&'static [&'static str], f64, &'static [&'static str]) = match self {
+            Spinner::Braille => (&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 12.0, TURN),
+            Spinner::Line => (TURN, 8.0, TURN),
+            Spinner::Bounce => (&["⠁", "⠂", "⠄", "⡀", "⠄", "⠂"], 10.0, &[".", "o", "O", "o"]),
+            Spinner::Pipe => (&["┤", "┘", "┴", "└", "├", "┌", "┬", "┐"], 10.0, TURN),
+            Spinner::Corners => (&["◰", "◳", "◲", "◱"], 6.0, TURN),
+            Spinner::Halves => (&["◐", "◓", "◑", "◒"], 6.0, TURN),
+            Spinner::Triangle => (&["◢", "◣", "◤", "◥"], 6.0, TURN),
+            Spinner::Arrows => (
+                &["←", "↖", "↑", "↗", "→", "↘", "↓", "↙"],
+                8.0,
+                &["<", "\\", "^", "/", ">", "\\", "v", "/"],
+            ),
+            Spinner::Grow => (
+                &["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂"],
+                14.0,
+                &[".", ":", "=", "#", "=", ":"],
+            ),
+            Spinner::Fill => (
+                &["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█", "▉", "▊", "▋", "▌", "▍", "▎"],
+                14.0,
+                &[".", ":", "=", "#", "=", ":"],
+            ),
+            Spinner::Shade => (&["░", "▒", "▓", "█", "▓", "▒"], 8.0, &[".", ":", "#", ":"]),
+            Spinner::Quadrants => (&["▖", "▘", "▝", "▗"], 8.0, &[".", "'", "'", "."]),
+            Spinner::Star => (&["✶", "✸", "✹", "✺", "✹", "✷"], 8.0, &["+", "x", "*", "x"]),
+            Spinner::Bar => (
+                &[
+                    "[    ]", "[=   ]", "[==  ]", "[=== ]", "[ ===]", "[  ==]", "[   =]", "[    ]", "[   =]", "[  ==]",
+                    "[ ===]", "[====]", "[=== ]", "[==  ]", "[=   ]",
+                ],
+                12.0,
+                &[],
+            ),
+            Spinner::Ellipsis => (&["   ", ".  ", ".. ", "..."], 3.0, &[]),
+            Spinner::Point => (
+                &["∙∙∙", "●∙∙", "∙●∙", "∙∙●", "∙∙∙"],
+                6.0,
+                &["...", "o..", ".o.", "..o", "..."],
+            ),
+            Spinner::Blocks => (
+                &["▱▱▱▱▱", "▰▱▱▱▱", "▰▰▱▱▱", "▰▰▰▱▱", "▰▰▰▰▱", "▰▰▰▰▰"],
+                6.0,
+                &["-----", "#----", "##---", "###--", "####-", "#####"],
+            ),
+            Spinner::Flip => (
+                &["_", "_", "_", "-", "`", "`", "'", "´", "-", "_", "_", "_"],
+                10.0,
+                &["_", "_", "_", "-", "`", "`", "'", "'", "-", "_", "_", "_"],
+            ),
+            Spinner::Balloon => (&[" ", ".", "o", "O", "@", "*", " "], 7.0, &[]),
+            Spinner::Letters => (&["d", "q", "p", "b"], 6.0, &[]),
+            _ => return None,
+        };
+        // frames that are already ASCII serve as their own fallback
+        let ascii = if ascii.is_empty() { frames } else { ascii };
+        Some(Classic { frames, fps, ascii })
+    }
+
+    /// The frames this spinner shows now: the ASCII ones where tinsel's symbols go out as ASCII.
+    fn frames(self) -> Option<(&'static [&'static str], f64)> {
+        if let Spinner::Custom(c) = self {
+            return Some((c.frames, c.fps as f64));
+        }
+        let c = self.classic()?;
+        Some((if crate::glyphs::ascii() { c.ascii } else { c.frames }, c.fps))
+    }
 
     /// The spinner's lowercase name, as used by `--spinner` flags.
     pub fn name(self) -> &'static str {
@@ -77,21 +266,45 @@ impl Spinner {
             Spinner::Arc => "arc",
             Spinner::Orbit => "orbit",
             Spinner::Pulse => "pulse",
+            Spinner::Glitter => "glitter",
+            Spinner::Heartbeat => "heartbeat",
+            Spinner::Braille => "braille",
+            Spinner::Line => "line",
+            Spinner::Bounce => "bounce",
+            Spinner::Pipe => "pipe",
+            Spinner::Corners => "corners",
+            Spinner::Halves => "halves",
+            Spinner::Triangle => "triangle",
+            Spinner::Arrows => "arrows",
+            Spinner::Grow => "grow",
+            Spinner::Fill => "fill",
+            Spinner::Shade => "shade",
+            Spinner::Quadrants => "quadrants",
+            Spinner::Star => "star",
+            Spinner::Bar => "bar",
+            Spinner::Ellipsis => "ellipsis",
+            Spinner::Point => "point",
+            Spinner::Blocks => "blocks",
+            Spinner::Flip => "flip",
+            Spinner::Balloon => "balloon",
+            Spinner::Letters => "letters",
+            Spinner::Custom(_) => "custom",
         }
     }
 
     /// The spinner with this name, if there is one: handy for a `--spinner` flag.
     pub fn from_name(name: &str) -> Option<Spinner> {
-        Spinner::ALL
-            .into_iter()
-            .find(|s| s.name().eq_ignore_ascii_case(name.trim()))
+        Spinner::named().find(|s| s.name().eq_ignore_ascii_case(name.trim()))
     }
 
     /// Columns the spinner occupies; step marks are centred in the same space so labels never shift.
     pub fn width(self) -> usize {
+        if let Some((frames, _)) = self.frames() {
+            return frames.iter().map(|f| crate::text::width(f)).max().unwrap_or(0);
+        }
         match self {
             Spinner::Sparkle | Spinner::Dots => 3,
-            Spinner::Comet | Spinner::Wave => 5,
+            Spinner::Comet | Spinner::Wave | Spinner::Glitter => 5,
             _ => 1,
         }
     }
@@ -99,6 +312,13 @@ impl Spinner {
     /// What the spinner looks like `t` seconds in. Call it every frame with the time so far.
     pub fn frame(self, t: f64) -> Line {
         let rest = mix(TRACK, BERRY, 0.45);
+        if let Some((frames, fps)) = self.frames() {
+            // drift slowly along the accent, like Orbit
+            let drift = (turn(t, 0.8).sin() + 1.0) / 2.0;
+            let frame = frames[tick(t, fps) % frames.len()];
+            let pad = self.width().saturating_sub(crate::text::width(frame));
+            return Line::new().push(sample(RAMP, drift), frame).space(pad);
+        }
         match self {
             Spinner::Sparkle => {
                 const PHASE: [f32; 3] = [0.0, 2.1, 4.2];
@@ -168,6 +388,28 @@ impl Spinner {
                 };
                 Line::new().push(sample(&[BERRY, ROSE, SHINE], v), glyph)
             }
+            Spinner::Glitter => {
+                let tick = tick(t, 9.0) as u32;
+                (0..5).fold(Line::new(), |line, i| {
+                    let v = noise(i, tick);
+                    let (glyph, color) = match v {
+                        v if v > 0.86 => ("✦", SHINE),
+                        v if v > 0.7 => ("✧", PETAL),
+                        v if v > 0.45 => ("⋆", ROSE),
+                        _ => ("·", rest),
+                    };
+                    line.push(color, glyph)
+                })
+            }
+            Spinner::Heartbeat => {
+                // two quick beats in every 1.2s, then a rest
+                let p = (t.max(0.0) % 1.2) as f32;
+                let beat = |at: f32| (-((p - at) / 0.06).powi(2)).exp();
+                let v = beat(0.1).max(beat(0.32) * 0.8);
+                Line::new().push(sample(&[BERRY, ROSE, SHINE], v), "❤")
+            }
+            // handled above via their frames
+            _ => unreachable!("{self:?} has frames"),
         }
     }
 }
@@ -591,6 +833,54 @@ impl fmt::Display for Card {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_spinner_keeps_its_width_as_it_turns() {
+        crate::set_color_mode(crate::ColorMode::None);
+        let mine = Spinner::custom(&["a", "bcd", "ef"], 5);
+        for glyphs in [crate::Glyphs::Unicode, crate::Glyphs::Ascii] {
+            crate::with_glyphs(glyphs, || {
+                for s in Spinner::named().chain([mine]) {
+                    for i in 0..200 {
+                        let t = i as f64 * 0.037;
+                        let frame = s.frame(t).to_string();
+                        assert_eq!(crate::text::width(&frame), s.width(), "{s:?} at {t}: {frame:?}");
+                        if glyphs == crate::Glyphs::Ascii {
+                            assert!(crate::glyphs::for_terminal(&frame).is_ascii(), "{s:?}: {frame:?}");
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn every_spinner_is_found_by_its_name_and_none_share_one() {
+        let names: Vec<_> = Spinner::named().map(Spinner::name).collect();
+        let mut unique = names.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(names.len(), unique.len(), "{names:?}");
+        for s in Spinner::named() {
+            assert_eq!(Spinner::from_name(&s.name().to_uppercase()), Some(s));
+        }
+        assert_eq!(Spinner::from_name("custom"), None);
+    }
+
+    #[test]
+    fn a_spinner_of_your_own_turns_through_its_frames() {
+        crate::set_color_mode(crate::ColorMode::None);
+        let s = Spinner::custom(&["a", "bb"], 2);
+        assert_eq!(s.width(), 2);
+        assert_eq!(s.frame(0.1).to_string(), "a ");
+        assert_eq!(s.frame(0.6).to_string(), "bb");
+        assert_eq!(s.frame(1.1).to_string(), "a ");
+        assert_eq!(
+            Spinner::custom(&["x"], 0).frame(9.0).to_string(),
+            "x",
+            "no frames a second is taken as one"
+        );
+    }
 
     #[test]
     fn a_bar_is_one_unbroken_line_whatever_its_fill() {
