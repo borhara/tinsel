@@ -95,6 +95,7 @@
 //! exactly what it shows. When stdout isn't a terminal, [`run`] prints that one frame and
 //! returns.
 
+mod canvas;
 mod field;
 mod frame;
 mod glyphs;
@@ -116,6 +117,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+pub use canvas::Canvas;
 pub use field::{Edit, History, TextInput};
 pub use frame::{CursorShape, Frame, TerminalCursor};
 pub use grid::{Grid, GridState};

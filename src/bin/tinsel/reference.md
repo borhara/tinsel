@@ -3667,6 +3667,92 @@ editor, a shell), then takes it again and redraws.
 exactly what it shows. When stdout isn't a terminal, `run` prints that one frame and
 returns.
 
+## Canvas
+
+`tinsel::app::Canvas` · struct
+
+```rust
+pub struct Canvas
+```
+
+A surface to draw on in braille, each cell two dots across and four down, so a line can
+slope smoothly where whole cells would step. Shapes are placed in the canvas's own units,
+from `x_bounds` on the left to the right edge and from
+`y_bounds` at the bottom to the top, so the same drawing fits any
+area. A cell takes the colour of whatever was drawn in it last.
+
+```rust
+use tinsel::app::{Canvas, Frame};
+use tinsel::Rgb;
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let canvas = Canvas::new()
+    .x_bounds(0.0, 3.0)
+    .y_bounds(0.0, 3.0)
+    .line((0.0, 0.0), (3.0, 3.0), Rgb(255, 120, 180));
+let mut frame = Frame::new(2, 1);
+frame.render(frame.area(), canvas);
+assert_eq!(frame.snapshot().plain(), "⡠⠊");
+```
+
+**Methods**
+
+```rust
+pub fn new() -> Self
+```
+
+An empty canvas running from 0 to 1 across and up.
+
+```rust
+pub fn x_bounds(mut self, left: f64, right: f64) -> Self
+```
+
+The units at the left and right edges.
+
+```rust
+pub fn y_bounds(mut self, bottom: f64, top: f64) -> Self
+```
+
+The units at the bottom and top edges: up is up, as on a chart.
+
+```rust
+pub fn line(mut self, from: (f64, f64), to: (f64, f64), color: Rgb) -> Self
+```
+
+A straight line from `from` to `to`.
+
+```rust
+pub fn path(mut self, points: impl IntoIterator<Item = (f64, f64)>, color: Rgb) -> Self
+```
+
+Lines joining each point to the next, as a chart's series.
+
+```rust
+pub fn points(mut self, points: impl IntoIterator<Item = (f64, f64)>, color: Rgb) -> Self
+```
+
+A dot at each point.
+
+```rust
+pub fn circle(mut self, center: (f64, f64), radius: f64, color: Rgb) -> Self
+```
+
+The outline of a circle around `center`, `radius` units across in x. A cell is about
+twice as tall as it is wide, so it's round on screen when the bounds keep that shape.
+
+```rust
+pub fn rect(mut self, from: (f64, f64), to: (f64, f64), color: Rgb) -> Self
+```
+
+The outline of a box from one corner to the other.
+
+```rust
+pub fn label(mut self, at: (f64, f64), text: impl Into<String>, color: Rgb) -> Self
+```
+
+Text with its first letter in the cell at `at`, drawn over the dots. Styled text is
+fine, and `color` is for what isn't styled.
+
 ## Edit
 
 `tinsel::app::Edit` · enum
