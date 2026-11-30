@@ -12,7 +12,7 @@
 //! `--json` or `--quiet` to see the other output modes, and `--stderr` to draw on stderr.
 //! Flags can come before the command or after it; `tinsel --version` says which tinsel this is.
 //!
-//! Spinner names: sparkle, dots, comet, wave, arc, orbit, pulse.
+//! Spinner names: `tinsel showcase spinners` shows them all, sparkle first.
 
 mod demos;
 mod docs;
@@ -44,6 +44,10 @@ fn help() -> Help {
     )
     .command("demo [--fail]", "just the deploy, or one that fails part way")
     .command("prompts", "the interactive questions")
+    .command(
+        "widgets [TAB]",
+        "a full-screen gallery of the app widgets, each live to try",
+    )
     .command("timings [APP]", "what Live has learned about how long steps take")
     .command(
         "docs [GUIDE]",
@@ -934,12 +938,14 @@ fn json_section() {
 fn prompts() {
     let quit = |e: prompt::Error| -> ! {
         if let prompt::Error::Cancelled = e {
+            prompt::outro_cancel("nothing created");
             std::process::exit(130);
         }
-        tinsel::error(&e.to_string());
+        prompt::outro_cancel(&e.to_string());
         std::process::exit(1);
     };
     println!();
+    prompt::intro("tinsel prompts");
     let name = prompt::Input::new("Project name")
         .placeholder("my-app")
         .validate(|s| {
@@ -953,6 +959,16 @@ fn prompts() {
         .unwrap_or_else(|e| quit(e));
     let _token = prompt::password("API token").unwrap_or_else(|e| quit(e));
     let replicas: u32 = prompt::number("Replicas", Some(2)).unwrap_or_else(|e| quit(e));
+    let cpu = prompt::Slider::new("CPU limit (←→ slide)", 10, 100)
+        .step(5)
+        .default(50)
+        .suffix("%")
+        .ask()
+        .unwrap_or_else(|e| quit(e));
+    let notify = prompt::Toggle::new("Deploy notifications (space flips)")
+        .default(true)
+        .ask()
+        .unwrap_or_else(|e| quit(e));
     let spinners: Vec<&str> = Spinner::named().map(|s| s.name()).collect();
     let pick = prompt::select("Spinner", &spinners).unwrap_or_else(|e| quit(e));
     let regions = [
@@ -972,6 +988,13 @@ fn prompts() {
     let region = prompt::select("Region (type to filter)", &regions).unwrap_or_else(|e| quit(e));
     let environments = ["dev", "staging", "production", "preview", "sandbox"];
     let chosen = prompt::multiselect("Environments", &environments, &[0, 1]).unwrap_or_else(|e| quit(e));
+    let picked: Vec<&str> = chosen.iter().map(|&i| environments[i]).collect();
+    let rollout = if picked.len() > 1 {
+        let order = prompt::rank("Roll out in this order (space picks one up)", &picked).unwrap_or_else(|e| quit(e));
+        order.iter().map(|&i| picked[i]).collect()
+    } else {
+        picked.clone()
+    };
     let live_on = prompt::date("Go live on", None).unwrap_or_else(|e| quit(e));
     let runtime = prompt::Input::new("Runtime (tab completes)")
         .suggestions(["node", "python", "go", "rust", "java"])
@@ -1042,15 +1065,16 @@ fn prompts() {
     if go {
         prompt::confirm_typing("It replaces the existing app. Sure?", &name).unwrap_or_else(|e| quit(e));
     }
+    prompt::outro(if go { "all set" } else { "nothing created" });
     println!();
     if go {
-        let names: Vec<&str> = chosen.iter().map(|&i| environments[i]).collect();
         success(&format!(
-            "Created {name} ({} in {}, {runtime}, from {config}) with the {} spinner for {}, going live {live_on}",
+            "Created {name} ({} at {cpu}% CPU in {}, {runtime}, from {config}) with the {} spinner, rolling out to {}, going live {live_on}{}",
             format::plural(replicas as u64, "replica"),
             regions[region],
             spinners[pick],
-            names.join(", ")
+            rollout.join(" then "),
+            if notify { ", with notifications" } else { "" }
         ));
         let restarted: Vec<&str> = restart.iter().map(|&i| services[i]).collect();
         info(&format!(
@@ -1058,8 +1082,6 @@ fn prompts() {
             services[service],
             restarted.join(", ")
         ));
-    } else {
-        hint("nothing created");
     }
 }
 
