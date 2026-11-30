@@ -9667,6 +9667,88 @@ pub fn remaining(&self) -> usize
 
 How many keys haven't been read yet.
 
+## slider
+
+`tinsel::prompt::slider` · fn
+
+```rust
+pub fn slider(question: &str, min: i64, max: i64, default: i64) -> Result<i64>
+```
+
+A whole number from `min` to `max`, picked by sliding a knob along a bar with ←→: for a
+setting with a range, where typing the number would be fiddly. Starts on `default`.
+`Slider` has more options.
+
+```rust
+let replicas = tinsel::prompt::slider("Replicas", 1, 10, 3)?;
+```
+
+**Errors**
+
+`Error::Cancelled` on Ctrl-C or Esc, `Error::NotATerminal` when there's no terminal to ask
+on and no line to read, `Error::Invalid` when a line read from a pipe isn't a number in
+the range, and `Error::Io` when the terminal can't be used.
+
+## Slider
+
+`tinsel::prompt::Slider` · struct
+
+```rust
+pub struct Slider
+```
+
+A number along a bar, with options: steps, a unit after it, going back. `slider` is the
+shortcut. Starts at `min` unless given a `default`.
+
+```rust
+use tinsel::prompt::Slider;
+
+let quality = Slider::new("Quality", 0, 100).step(5).default(80).suffix("%").ask()?;
+```
+
+**Methods**
+
+```rust
+pub fn new(question: impl Into<String>, min: i64, max: i64) -> Self
+```
+
+A number from `min` to `max`, either way round.
+
+```rust
+pub fn default(mut self, value: i64) -> Self
+```
+
+Where the knob starts, kept within the range.
+
+```rust
+pub fn step(mut self, step: i64) -> Self
+```
+
+How far ←→ move it: 1 unless this says otherwise. Page Up and Down move ten times as far.
+
+```rust
+pub fn suffix(mut self, suffix: impl Into<String>) -> Self
+```
+
+Text after the number, like `%` or ` pods`.
+
+```rust
+pub fn back(mut self) -> Self
+```
+
+Let ← at the bottom of the range go back to the question before, as `Error::Back`.
+
+```rust
+pub fn ask(self) -> Result<i64>
+```
+
+Ask the question. Without a terminal, reads a number from stdin, or takes the default
+for an empty line.
+
+**Errors**
+
+As `slider`'s, and `Error::Back` on ← when asked with `.back()`.
+
 ## toggle
 
 `tinsel::prompt::toggle` · fn

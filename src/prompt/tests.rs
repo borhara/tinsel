@@ -1101,3 +1101,30 @@ fn a_piped_toggle_takes_its_words_or_yes_and_no() {
     assert!(t.answer_from("").unwrap());
     assert!(matches!(t.answer_from("maybe"), Err(Error::Invalid(why)) if why.contains("private or public")));
 }
+
+#[test]
+fn a_slider_steps_and_stays_in_its_range() {
+    use crate::app::Key as K;
+    let keys = script([K::Right, K::Right, K::PageUp, K::Enter]);
+    let n = Slider::new("Quality", 0, 100)
+        .step(5)
+        .default(80)
+        .suffix("%")
+        .ask()
+        .unwrap();
+    assert_eq!(n, 100);
+    assert_eq!(keys.answered(), ["●  Quality  100%"]);
+    let _keys = script([K::Home, K::Right, K::Enter]);
+    assert_eq!(Slider::new("Replicas", 10, 1).ask().unwrap(), 2, "either way round");
+    let _keys = script([K::Left]);
+    assert!(matches!(Slider::new("Replicas", 1, 9).back().ask(), Err(Error::Back)));
+}
+
+#[test]
+fn a_piped_slider_takes_a_number_in_range() {
+    let s = Slider::new("Quality", 0, 100).default(80).suffix("%");
+    assert_eq!(s.answer_from("").unwrap(), 80);
+    assert_eq!(s.answer_from(" 42% ").unwrap(), 42);
+    assert!(matches!(s.answer_from("101"), Err(Error::Invalid(_))));
+    assert!(matches!(s.answer_from("lots"), Err(Error::Invalid(_))));
+}

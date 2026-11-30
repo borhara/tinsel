@@ -164,10 +164,11 @@ mod form;
 mod input;
 mod list;
 mod script;
+mod slider;
 #[cfg(test)]
 mod tests;
 mod toggle;
 mod ui;
 
 use self::ui::*;
-pub use self::{date::*, editor::*, form::*, input::*, list::*, script::*, toggle::*};
+pub use self::{date::*, editor::*, form::*, input::*, list::*, script::*, slider::*, toggle::*};
