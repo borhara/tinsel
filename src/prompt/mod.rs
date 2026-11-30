@@ -166,7 +166,8 @@ mod list;
 mod script;
 #[cfg(test)]
 mod tests;
+mod toggle;
 mod ui;
 
 use self::ui::*;
-pub use self::{date::*, editor::*, form::*, input::*, list::*, script::*};
+pub use self::{date::*, editor::*, form::*, input::*, list::*, script::*, toggle::*};

@@ -1061,3 +1061,43 @@ fn the_editor_cant_be_scripted() {
     let _script = script([K::Enter]);
     assert!(matches!(editor("Notes", ""), Err(Error::NotATerminal)));
 }
+
+#[test]
+fn a_toggle_flips_and_answers_with_its_words() {
+    use crate::app::Key as K;
+    let keys = script([K::Right, K::Char(' '), K::Char(' '), K::Enter]);
+    assert!(Toggle::new("Notifications").ask().unwrap());
+    assert_eq!(keys.answered(), ["●  Notifications  on"]);
+    drop(keys);
+    let keys = script([K::Char('n'), K::Enter]);
+    assert!(
+        !Toggle::new("Visibility")
+            .words("private", "public")
+            .default(true)
+            .ask()
+            .unwrap()
+    );
+    assert_eq!(keys.answered(), ["●  Visibility  private"]);
+}
+
+#[test]
+fn a_toggle_goes_back_from_its_left_side_only() {
+    use crate::app::Key as K;
+    let _keys = script([K::Left]);
+    assert!(matches!(Toggle::new("On?").back().ask(), Err(Error::Back)));
+    drop(_keys);
+    let _keys = script([K::Left, K::Enter]);
+    assert!(
+        !Toggle::new("On?").default(true).back().ask().unwrap(),
+        "from the right, ← flips it"
+    );
+}
+
+#[test]
+fn a_piped_toggle_takes_its_words_or_yes_and_no() {
+    let t = Toggle::new("Visibility").words("private", "public").default(true);
+    assert!(!t.answer_from("Private").unwrap());
+    assert!(t.answer_from("yes").unwrap());
+    assert!(t.answer_from("").unwrap());
+    assert!(matches!(t.answer_from("maybe"), Err(Error::Invalid(why)) if why.contains("private or public")));
+}

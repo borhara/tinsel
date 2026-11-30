@@ -9667,6 +9667,81 @@ pub fn remaining(&self) -> usize
 
 How many keys haven't been read yet.
 
+## toggle
+
+`tinsel::prompt::toggle` · fn
+
+```rust
+pub fn toggle(question: &str, default: bool) -> Result<bool>
+```
+
+Yes or no as a switch with a word either side, `○ off  ● on`, flipped with ←→ or Space:
+quicker to read than y/N among other settings. Enter takes it as it stands. `Toggle`
+has more options.
+
+```rust
+let notify = tinsel::prompt::toggle("Notifications", true)?;
+```
+
+**Errors**
+
+As `confirm`'s, which this answers the same as: a piped line can be either side's word
+as well as yes or no.
+
+## Toggle
+
+`tinsel::prompt::Toggle` · struct
+
+```rust
+pub struct Toggle
+```
+
+A switch with options: its two words, and going back. `toggle` is the shortcut. Starts
+off unless given a `default`.
+
+```rust
+use tinsel::prompt::Toggle;
+
+let public = Toggle::new("Visibility").words("private", "public").ask()?;
+```
+
+**Methods**
+
+```rust
+pub fn new(question: impl Into<String>) -> Self
+```
+
+A switch, off to start with.
+
+```rust
+pub fn default(mut self, on: bool) -> Self
+```
+
+Which side it starts on: `true` for the right, "on".
+
+```rust
+pub fn words(mut self, off: impl Into<String>, on: impl Into<String>) -> Self
+```
+
+The words either side, "off" and "on" unless this says otherwise.
+
+```rust
+pub fn back(mut self) -> Self
+```
+
+Let ← on the left side go back to the question before, as `Error::Back`.
+
+```rust
+pub fn ask(self) -> Result<bool>
+```
+
+Ask the question. Without a terminal, reads a line from stdin: either side's word,
+yes or no, or nothing for the default.
+
+**Errors**
+
+As `toggle`'s, and `Error::Back` on ← when asked with `.back()`.
+
 # tinsel::style
 
 Colour and type: the palette, painting text, gradients, and how colour is chosen (the
