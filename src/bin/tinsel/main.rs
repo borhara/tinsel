@@ -4,6 +4,7 @@
 //!   tinsel showcase [SECTION] [--spinner NAME]   every component (or one section), then the deploy
 //!   tinsel demo [--fail] [--spinner NAME]        just the deploy
 //!   tinsel prompts                               the interactive questions
+//!   tinsel widgets [TAB]                         the app widgets, full screen
 //!   tinsel timings [APP]                         what Live has learned about step durations
 //!   tinsel help                                  all of this, with a little entrance
 //!
@@ -16,6 +17,7 @@
 
 mod demos;
 mod docs;
+mod widgets;
 
 use std::io::{IsTerminal, Write};
 use std::thread::sleep;
@@ -255,7 +257,10 @@ fn parse(raw: impl IntoIterator<Item = String>) -> Args {
     if args.command.as_deref() == Some("tinsel") {
         args.command = positional.next();
     }
-    let takes_operand = matches!(args.command.as_deref(), Some("showcase" | "timings" | "docs"));
+    let takes_operand = matches!(
+        args.command.as_deref(),
+        Some("showcase" | "timings" | "docs" | "widgets")
+    );
     args.operand = positional.next();
     let extra = if takes_operand {
         positional.next()
@@ -299,6 +304,7 @@ fn main() {
             gap();
         }
         Some("docs") => docs::run(operand),
+        Some("widgets") => widgets::run(operand),
         Some("doctor") => {
             gap();
             tinsel::doctor().print();
