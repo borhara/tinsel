@@ -8671,6 +8671,24 @@ Dropdown(Dropdown<'a>),
 
 One of a long list, or an answer typed in.
 
+```rust
+Toggle(Toggle),
+```
+
+Yes or no, as a switch.
+
+```rust
+Slider(Slider),
+```
+
+A number along a bar.
+
+```rust
+Rank(Rank),
+```
+
+The options put in order.
+
 ## Form
 
 `tinsel::prompt::Form` · struct
@@ -8777,6 +8795,18 @@ pub fn choice(&self, name: &str) -> usize
 ```
 
 A `Select`'s answer: the number of the option chosen.
+
+```rust
+pub fn number(&self, name: &str) -> i64
+```
+
+A `Slider`'s answer.
+
+```rust
+pub fn order(&self, name: &str) -> &[usize]
+```
+
+A `Rank`'s answer: the options' numbers, best first.
 
 ```rust
 pub fn choices(&self, name: &str) -> &[usize]

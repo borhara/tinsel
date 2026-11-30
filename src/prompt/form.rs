@@ -15,6 +15,12 @@ pub enum Question<'a> {
     MultiSelect(MultiSelect<'a>),
     /// One of a long list, or an answer typed in.
     Dropdown(Dropdown<'a>),
+    /// Yes or no, as a switch.
+    Toggle(Toggle),
+    /// A number along a bar.
+    Slider(Slider),
+    /// The options put in order.
+    Rank(Rank),
 }
 
 impl std::fmt::Debug for Question<'_> {
@@ -25,6 +31,9 @@ impl std::fmt::Debug for Question<'_> {
             Question::Select(q) => q.fmt(f),
             Question::MultiSelect(q) => q.fmt(f),
             Question::Dropdown(q) => q.fmt(f),
+            Question::Toggle(q) => q.fmt(f),
+            Question::Slider(q) => q.fmt(f),
+            Question::Rank(q) => q.fmt(f),
         }
     }
 }
@@ -59,6 +68,24 @@ impl<'a> From<Dropdown<'a>> for Question<'a> {
     }
 }
 
+impl From<Toggle> for Question<'_> {
+    fn from(q: Toggle) -> Self {
+        Question::Toggle(q)
+    }
+}
+
+impl From<Slider> for Question<'_> {
+    fn from(q: Slider) -> Self {
+        Question::Slider(q)
+    }
+}
+
+impl From<Rank> for Question<'_> {
+    fn from(q: Rank) -> Self {
+        Question::Rank(q)
+    }
+}
+
 /// What a question was answered with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Answer {
@@ -66,6 +93,8 @@ enum Answer {
     Text(String),
     Choice(usize),
     Choices(Vec<usize>),
+    Number(i64),
+    Order(Vec<usize>),
 }
 
 impl Question<'_> {
@@ -76,6 +105,9 @@ impl Question<'_> {
             Question::Select(q) => &q.choices.question,
             Question::MultiSelect(q) => &q.choices.question,
             Question::Dropdown(q) => &q.choices.question,
+            Question::Toggle(q) => &q.question,
+            Question::Slider(q) => &q.question,
+            Question::Rank(q) => &q.question,
         }
     }
 
@@ -84,6 +116,7 @@ impl Question<'_> {
         match self {
             Question::Select(q) => q.choices.any_enabled(),
             Question::Dropdown(q) => q.custom || q.choices.any_enabled(),
+            Question::Rank(q) => !q.options.is_empty(),
             _ => true,
         }
     }
@@ -139,6 +172,31 @@ impl Question<'_> {
                 let text = q.run(ui)?;
                 Ok((Answer::Text(text.clone()), text))
             }
+            Question::Toggle(q) => {
+                q.back = back;
+                if let Some(Answer::Yes(on)) = last {
+                    q.default = *on;
+                }
+                let on = q.run(ui)?;
+                Ok((Answer::Yes(on), q.word(on).to_string()))
+            }
+            Question::Slider(q) => {
+                q.back = back;
+                if let Some(Answer::Number(n)) = last {
+                    q.default = *n;
+                }
+                let n = q.run(ui)?;
+                Ok((Answer::Number(n), q.shown(n)))
+            }
+            Question::Rank(q) => {
+                q.back = back;
+                if let Some(Answer::Order(order)) = last {
+                    q.initial = Some(order.clone());
+                }
+                let order = q.run(ui)?;
+                let shown = q.shown(&order);
+                Ok((Answer::Order(order), shown))
+            }
         }
     }
 
@@ -150,6 +208,9 @@ impl Question<'_> {
             Question::Select(q) => q.unasked().map(Answer::Choice),
             Question::MultiSelect(q) => q.unasked().map(Answer::Choices),
             Question::Dropdown(q) => q.unasked().map(Answer::Text),
+            Question::Toggle(q) => q.unasked().map(Answer::Yes),
+            Question::Slider(q) => q.unasked().map(Answer::Number),
+            Question::Rank(q) => q.unasked().map(Answer::Order),
         }
     }
 }
@@ -338,6 +399,22 @@ impl Answers {
         match self.get(name) {
             Answer::Choice(i) => *i,
             other => panic!("{name:?} wasn't a Select: {other:?}"),
+        }
+    }
+
+    /// A [`Slider`]'s answer.
+    pub fn number(&self, name: &str) -> i64 {
+        match self.get(name) {
+            Answer::Number(n) => *n,
+            other => panic!("{name:?} wasn't a Slider: {other:?}"),
+        }
+    }
+
+    /// A [`Rank`]'s answer: the options' numbers, best first.
+    pub fn order(&self, name: &str) -> &[usize] {
+        match self.get(name) {
+            Answer::Order(order) => order,
+            other => panic!("{name:?} wasn't a Rank: {other:?}"),
         }
     }
 

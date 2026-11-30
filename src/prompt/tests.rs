@@ -1158,3 +1158,30 @@ fn a_piped_rank_takes_names_or_numbers_and_keeps_the_rest_in_order() {
     assert!(matches!(r.answer_from("a, 1"), Err(Error::Invalid(why)) if why.contains("twice")));
     assert!(matches!(r.answer_from("z"), Err(Error::Invalid(_))));
 }
+
+#[test]
+fn a_form_takes_toggles_sliders_and_ranks_and_keeps_their_answers_to_change() {
+    use crate::app::Key as K;
+    // answer all three, go back from the rank to the slider, nudge it, then continue
+    let keys = script([
+        K::Char('y'),
+        K::Enter,
+        K::End,
+        K::Enter,
+        K::Left,
+        K::Left,
+        K::Enter,
+        K::Enter,
+        K::Enter,
+    ]);
+    let answers = Form::new()
+        .question("ts", Toggle::new("TypeScript"))
+        .question("pods", Slider::new("Pods", 1, 5))
+        .question("order", Rank::new("Order").options(["x", "y"]))
+        .ask()
+        .unwrap();
+    assert!(answers.yes("ts"));
+    assert_eq!(answers.number("pods"), 4, "back on the slider, it started from 5");
+    assert_eq!(answers.order("order"), [0, 1]);
+    assert_eq!(keys.answered(), ["●  TypeScript  on", "●  Pods  4", "●  Order  x, y"]);
+}
