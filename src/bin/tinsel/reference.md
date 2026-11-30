@@ -9604,6 +9604,83 @@ since with `allow_custom` it may be typed and have none.
 terminal to ask on (unless an option is `selected`), and `Error::Io`
 when the terminal can't be used.
 
+## rank
+
+`tinsel::prompt::rank` · fn
+
+```rust
+pub fn rank<S: AsRef<str>>(question: &str, options: &[S]) -> Result<Vec<usize>>
+```
+
+The options put in order, best first: move to one, pick it up with Space, carry it up or
+down with ↑↓, put it down with Space again, and Enter when they're in order. Returns the
+options' numbers in the order chosen. `Rank` has more options.
+
+```rust
+let order = tinsel::prompt::rank("Regions, nearest first", &["eu-west", "us-east", "ap-south"])?;
+```
+
+**Errors**
+
+`Error::Cancelled` on Ctrl-C or Esc, `Error::NoOptions` with nothing to put in order,
+`Error::NotATerminal` when there's no terminal to ask on and no line to read,
+`Error::Invalid` when a line read from a pipe isn't an order it can follow, and
+`Error::Io` when the terminal can't be used.
+
+## Rank
+
+`tinsel::prompt::Rank` · struct
+
+```rust
+pub struct Rank
+```
+
+Options to put in order, with going back. `rank` is the shortcut.
+
+```rust
+use tinsel::prompt::Rank;
+
+let order = Rank::new("Run these first").options(["lint", "test", "build"]).ask()?;
+```
+
+**Methods**
+
+```rust
+pub fn new(question: impl Into<String>) -> Self
+```
+
+Nothing to put in order yet.
+
+```rust
+pub fn option(mut self, option: impl Into<String>) -> Self
+```
+
+Add an option.
+
+```rust
+pub fn options<S: Into<String>>(mut self, options: impl IntoIterator<Item = S>) -> Self
+```
+
+Add several options, in the order they start in.
+
+```rust
+pub fn back(mut self) -> Self
+```
+
+Let ← go back to the question before, as `Error::Back`, while nothing's picked up.
+
+```rust
+pub fn ask(self) -> Result<Vec<usize>>
+```
+
+Ask the question. Without a terminal, reads a line from stdin: the options' names or
+numbers (from 1) separated by commas, best first, any left out following in the order
+given; or nothing, for the order given.
+
+**Errors**
+
+As `rank`'s, and `Error::Back` on ← when asked with `.back()`.
+
 ## script
 
 `tinsel::prompt::script` · fn

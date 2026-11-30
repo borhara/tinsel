@@ -1128,3 +1128,33 @@ fn a_piped_slider_takes_a_number_in_range() {
     assert!(matches!(s.answer_from("101"), Err(Error::Invalid(_))));
     assert!(matches!(s.answer_from("lots"), Err(Error::Invalid(_))));
 }
+
+#[test]
+fn a_rank_carries_what_is_picked_up() {
+    use crate::app::Key as K;
+    // grab the last item and move it to the top, then move the new second item to the bottom
+    let keys = script([
+        K::End,
+        K::Char(' '),
+        K::Up,
+        K::Up,
+        K::Char(' '),
+        K::Down,
+        K::Char(' '),
+        K::End,
+        K::Enter,
+    ]);
+    let order = Rank::new("Run first").options(["lint", "test", "build"]).ask().unwrap();
+    assert_eq!(order, [2, 1, 0]);
+    assert_eq!(keys.answered(), ["●  Run first  build, test, lint"]);
+    assert!(matches!(Rank::new("Nothing").ask(), Err(Error::NoOptions)));
+}
+
+#[test]
+fn a_piped_rank_takes_names_or_numbers_and_keeps_the_rest_in_order() {
+    let r = Rank::new("Order").options(["a", "b", "c", "d"]);
+    assert_eq!(r.answer_from("c, 2").unwrap(), [2, 1, 0, 3]);
+    assert_eq!(r.answer_from("").unwrap(), [0, 1, 2, 3]);
+    assert!(matches!(r.answer_from("a, 1"), Err(Error::Invalid(why)) if why.contains("twice")));
+    assert!(matches!(r.answer_from("z"), Err(Error::Invalid(_))));
+}
