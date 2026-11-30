@@ -1,5 +1,6 @@
-//! Questions: yes/no, a line of text, a password, a number, a date, one of a list, several
-//! of a list, or a longer answer in the user's editor.
+//! Questions: yes/no (or a switch), a line of text, a password, a number (or a slider), a
+//! date, one of a list, several of a list, a list put in order, or a longer answer in the
+//! user's editor. [`intro`] and [`outro`] run a thin rail down the side of a set of them.
 //!
 //! Drawn on stderr, so stdout stays clean for piping. Each question collapses to a single
 //! `●  question  answer` line once answered.
