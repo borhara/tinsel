@@ -4328,6 +4328,91 @@ input.set_value("abc");
 assert_eq!(input.cursor_cell(Rect::new(4, 2, 20, 1)), (9, 2));
 ```
 
+## FilePicker
+
+`tinsel::app::FilePicker` · struct
+
+```rust
+pub struct FilePicker
+```
+
+A folder's folders and files to move through and pick a file from: folders first, each
+file's size beside it, typing to narrow them down the way a file picker does. It reads
+the folder when it opens one, not as it's drawn, so drawing it costs nothing.
+
+↑↓ (and Page Up/Down, Home, End, Tab) move, Enter or → opens a folder, Enter picks a file,
+← or Backspace goes up to the folder above, letters narrow the list and Esc clears them.
+
+```rust
+use tinsel::app::{App, Event, FilePicker, Flow, Frame};
+
+struct Open {
+    files: FilePicker,
+    picked: Option<std::path::PathBuf>,
+}
+
+impl App for Open {
+    fn view(&self, frame: &mut Frame) {
+        frame.render(frame.area(), &self.files);
+    }
+
+    fn event(&mut self, event: &Event) -> Flow {
+        self.picked = self.files.handle(event);
+        if self.picked.is_some() { Flow::Quit } else { Flow::Continue }
+    }
+}
+
+let open = tinsel::app::run(Open { files: FilePicker::new("."), picked: None })?;
+println!("{:?}", open.picked);
+```
+
+**Methods**
+
+```rust
+pub fn new(dir: impl Into<PathBuf>) -> Self
+```
+
+A picker opened on `dir`. If it can't be read, the picker says why where the files
+would be.
+
+```rust
+pub fn hidden(mut self, show: bool) -> Self
+```
+
+Whether to show files and folders whose names start with a dot. Hidden unless this
+says otherwise.
+
+```rust
+pub fn dir(&self) -> &Path
+```
+
+The folder open now.
+
+```rust
+pub fn query(&self) -> &str
+```
+
+What's been typed to narrow the list down.
+
+```rust
+pub fn selected(&self) -> Option<PathBuf>
+```
+
+The folder or file the cursor is on, if there's anything to be on.
+
+```rust
+pub fn open(&mut self, dir: impl Into<PathBuf>)
+```
+
+Open `dir`, leaving the cursor on the first thing in it.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> Option<PathBuf>
+```
+
+Move through the folders in response to an event. Returns the file picked with
+Enter, if one was.
+
 ## CursorShape
 
 `tinsel::app::CursorShape` · enum
