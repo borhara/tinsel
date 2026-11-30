@@ -6388,6 +6388,96 @@ pub fn empty(mut self, text: impl Into<String>) -> Self
 
 What to say when there are no lines: "nothing here yet" unless changed.
 
+## Split
+
+`tinsel::app::Split` · struct
+
+```rust
+pub struct Split
+```
+
+An area split in two side by side (`columns`) or one above the other
+(`rows`), with a thin line between them that the mouse can drag to give one
+side more room. Keep one in your app, ask it for the two `areas` in
+`view`, draw it to draw the line, and hand it mouse events in
+`event`.
+
+```rust
+use tinsel::app::{Event, Frame, Mouse, MouseKind, Rect, Split};
+
+let mut split = Split::columns(0.5);
+let area = Rect::new(0, 0, 21, 5);
+let [left, right] = split.areas(area);
+assert_eq!((left.width, right.width), (10, 10));
+
+// drag the line from column 10 to column 5
+split.handle(&Event::Mouse(Mouse::new(MouseKind::Click, 10, 2)));
+split.handle(&Event::Mouse(Mouse::new(MouseKind::Drag, 5, 2)));
+split.handle(&Event::Mouse(Mouse::new(MouseKind::Release, 5, 2)));
+let [left, right] = split.areas(area);
+assert_eq!((left.width, right.width), (5, 15));
+```
+
+**Methods**
+
+```rust
+pub fn columns(fraction: f32) -> Self
+```
+
+Two areas side by side, the first taking `fraction` of the width.
+
+```rust
+pub fn rows(fraction: f32) -> Self
+```
+
+Two areas one above the other, the first taking `fraction` of the height.
+
+```rust
+pub fn min(mut self, cells: usize) -> Self
+```
+
+The fewest columns (or rows) either side keeps, however far the line is dragged: 3
+unless this says otherwise.
+
+```rust
+pub fn fraction(&self) -> f32
+```
+
+How much of the room the first area has, from 0 to 1.
+
+```rust
+pub fn set_fraction(&mut self, fraction: f32)
+```
+
+Give the first area `fraction` of the room.
+
+```rust
+pub fn nudge(&mut self, cells: isize)
+```
+
+Move the line `cells` columns (or rows) on, back for less than 0, as keys might.
+
+```rust
+pub fn dragging(&self) -> bool
+```
+
+Whether the line is being dragged.
+
+```rust
+pub fn areas(&self, area: Rect) -> [Rect; 2]
+```
+
+The two areas either side of the line in `area`. The line has a column (or row) of
+its own between them.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> bool
+```
+
+Drag the line with the mouse: a click on it (or a cell either side, as it's thin)
+takes hold of it, dragging moves it, letting go puts it down. Returns whether it
+moved or was taken hold of.
+
 ## Position
 
 `tinsel::app::Position` · struct
