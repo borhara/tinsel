@@ -118,7 +118,7 @@ mod tree;
 mod widgets;
 
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
@@ -256,10 +256,63 @@ pub fn run<A: App>(mut app: A) -> io::Result<A> {
     Ok(app)
 }
 
+/// Run an app in `rows` rows below the prompt, rather than on a screen of its own, until it
+/// quits, then hand it back. What it last drew stays where it was, in the terminal's
+/// scrollback with everything before it, and the prompt comes back below.
+///
+/// It's as [`run`] in every other way, with two differences: there's no mouse, as a mouse
+/// reports rows counted from the top of the screen and an inline app doesn't know which row
+/// it starts on; and pictures ([`Frame::image`]) and the window's colour
+/// ([`Frame::set_window_color`]) are left out, as they'd reach past its rows. `rows` is
+/// kept to the terminal's height, and the app is told its size as `rows` tall.
+///
+/// ```no_run
+/// use tinsel::app::{self, App, Frame, List};
+///
+/// struct Pick(usize);
+///
+/// impl App for Pick {
+///     fn view(&self, frame: &mut Frame) {
+///         frame.render(frame.area(), List::new(["api", "worker", "cron"]).selected(self.0));
+///     }
+/// }
+///
+/// app::run_inline(Pick(0), 3)?;
+/// # Ok::<(), std::io::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// As [`run`]'s.
+pub fn run_inline<A: App>(mut app: A, rows: usize) -> io::Result<A> {
+    run_app_in(&mut app, Some(rows.max(1)))?;
+    Ok(app)
+}
+
+/// How many rows the running app has below the prompt, or 0 for a screen of its own.
+static INLINE: AtomicUsize = AtomicUsize::new(0);
+
+/// The size the running app is drawn at: the terminal's, or its width by an inline app's rows.
+fn screen_size() -> (usize, usize) {
+    let (width, height) = (term::width(), term::height());
+    match INLINE.load(Ordering::SeqCst) {
+        0 => (width, height),
+        rows => (width, rows.min(height)),
+    }
+}
+
 /// [`run`], for any app.
 fn run_app(app: &mut dyn App) -> io::Result<()> {
+    run_app_in(app, None)
+}
+
+/// [`run`] on a screen of its own, or [`run_inline`] in this many rows.
+fn run_app_in(app: &mut dyn App, inline: Option<usize>) -> io::Result<()> {
     if !term::interactive() {
-        let (width, height) = (term::width(), term::height());
+        let (width, height) = (
+            term::width(),
+            inline.map_or(term::height(), |rows| rows.min(term::height())),
+        );
         // told its size first, as it would be on a terminal; one frame is printed whatever
         // it says, since that's all there is
         app.event(&Event::Resize { width, height });
@@ -272,7 +325,8 @@ fn run_app(app: &mut dyn App) -> io::Result<()> {
     crate::style::theme();
     crate::style::color_mode();
 
-    let mut session = Session::enter(app.mouse())?;
+    let rows = inline.map(|rows| rows.min(term::height().max(1)));
+    let mut session = Session::enter(app.mouse() && rows.is_none(), rows)?;
     let (tx, rx) = mpsc::channel();
     let _waking = Waking::listen(tx.clone());
     let control = session.control.clone();
@@ -284,10 +338,8 @@ fn run_app(app: &mut dyn App) -> io::Result<()> {
             // reads give up every 0.1s, so a resize is passed on that soon, however slow
             // the app ticks
             if term::resized() {
-                let _ = resizes.send(Ok(Event::Resize {
-                    width: term::width(),
-                    height: term::height(),
-                }));
+                let (width, height) = screen_size();
+                let _ = resizes.send(Ok(Event::Resize { width, height }));
             }
             n
         };
@@ -297,7 +349,7 @@ fn run_app(app: &mut dyn App) -> io::Result<()> {
     // caught so the session, and with it the panic hook, is put back while not panicking,
     // then the panic carries on to the caller
     let driven = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        drive(app, &rx, &mut io::stdout(), &mut || (term::width(), term::height()))
+        drive(app, &rx, &mut io::stdout(), &mut screen_size)
     }));
     drop(session);
     match driven {
@@ -320,6 +372,10 @@ fn pictures_and_cells(
         Support::Yes(p) => Some(p),
         Support::No => None,
     };
+    // images could spill past an inline app's rows
+    if frame.inline {
+        return (frame.diff(shown), String::new());
+    }
     let mut images = pictures.before_frame(redrawn, protocol).to_string();
     let Some(protocol) = protocol else {
         return (frame.diff(shown), images);
@@ -445,6 +501,7 @@ fn drive(
         };
         let drawn = now();
         let mut frame = blank.at(drawn).ambient_at(ambient.at(drawn));
+        frame.inline = INLINE.load(Ordering::SeqCst) > 0;
         app.view(&mut frame);
         let (diff, images) = pictures_and_cells(&frame, shown.as_ref(), &mut pictures, redrawn || shown.is_none());
         let (hide, place) = frame.cursor_escape(cursor, !diff.is_empty() || !images.is_empty());
@@ -851,6 +908,14 @@ impl Drop for Only {
 const ENTER: &str = "\x1b[22;0t\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[2J\x1b[?1004h";
 const LEAVE: &str = "\x1b[0m\x1b]112\x07\x1b]111\x07\x1b[0 q\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l\x1b[23;0t\x1b[?1004l";
 const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+/// [`ENTER`] for an app below the prompt: no screen of its own, and nothing cleared.
+const ENTER_INLINE: &str = "\x1b[22;0t\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[?1004h";
+/// [`LEAVE`] for an app below the prompt, once the cursor is below what it drew.
+const LEAVE_INLINE: &str = "\x1b[0m\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[23;0t\x1b[?1004l";
+/// What an app below the prompt leaves when it's killed: its rows cleared, the cursor where
+/// they began. Fixed, as it's written from a signal handler.
+const LEAVE_INLINE_KILLED: &str =
+    "\x1b[0m\x1b8\x1b[J\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[23;0t\x1b[?1004l";
 
 /// The alternate screen, raw keys and a hidden cursor, for as long as it lives.
 struct Session {
@@ -893,7 +958,8 @@ thread_local! {
 type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
 
 impl Session {
-    fn enter(mouse: bool) -> io::Result<Session> {
+    /// Take the terminal: a screen of its own, or `inline` rows below the prompt.
+    fn enter(mouse: bool, inline: Option<usize>) -> io::Result<Session> {
         term::enable_escapes();
         term::remember_terminal();
         // let go of the saved settings if raw mode can't be had, or the count never gets back to zero
@@ -906,7 +972,7 @@ impl Session {
             control: Arc::default(),
             reader: None,
             resize: term::watch_resize(),
-            termination: term::guard_termination(LEAVE),
+            termination: term::guard_termination(if inline.is_some() { LEAVE_INLINE_KILLED } else { LEAVE }),
             _hook: hook,
         };
         RUNNING.with(|r| {
@@ -916,6 +982,7 @@ impl Session {
                 mouse,
             })
         });
+        INLINE.store(inline.unwrap_or(0), Ordering::SeqCst);
         enter_screen(mouse)?;
         Ok(session)
     }
@@ -923,7 +990,12 @@ impl Session {
 
 fn enter_screen(mouse: bool) -> io::Result<()> {
     let mut out = io::stdout();
-    write!(out, "{ENTER}{}", if mouse { MOUSE_ON } else { "" })?;
+    match INLINE.load(Ordering::SeqCst) {
+        0 => write!(out, "{ENTER}{}", if mouse { MOUSE_ON } else { "" })?,
+        // make room below the prompt (scrolling if we're near the bottom), then save the
+        // cursor where the app's rows start, since every frame is drawn relative to it
+        rows => write!(out, "{ENTER_INLINE}\r{}\x1b[{rows}A\x1b7", "\n".repeat(rows))?,
+    }
     out.flush()
 }
 
@@ -936,6 +1008,7 @@ impl Drop for Session {
         let _ = self.reader.take().map(std::thread::JoinHandle::join);
         term::unwatch_resize(self.resize.take());
         leave_screen();
+        INLINE.store(0, Ordering::SeqCst);
         // out of line mode, unless a suspended closure panicked and it's already there
         RUNNING.with(|r| r.borrow_mut().take());
         print_kept();
@@ -1062,8 +1135,16 @@ fn print_kept() {
 fn leave_screen() {
     if ON_SCREEN.swap(false, Ordering::SeqCst) {
         let mut out = io::stdout();
-        let _ = out.write_all(crate::image::leaving().as_bytes());
-        let _ = out.write_all(LEAVE.as_bytes());
+        match INLINE.load(Ordering::SeqCst) {
+            0 => {
+                let _ = out.write_all(crate::image::leaving().as_bytes());
+                let _ = out.write_all(LEAVE.as_bytes());
+            }
+            // leave what the app drew and put the prompt on the next row
+            rows => {
+                let _ = write!(out, "\x1b[0m\x1b8\x1b[{rows}B\r{LEAVE_INLINE}");
+            }
+        }
         let _ = out.flush();
     }
 }

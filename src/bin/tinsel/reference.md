@@ -7541,6 +7541,43 @@ An I/O error if the terminal can't be set up or drawn on, or once it goes away (
 closed), or if another app is already running. The terminal is put back as it was either
 way.
 
+## run_inline
+
+`tinsel::app::run_inline` · fn
+
+```rust
+pub fn run_inline<A: App>(mut app: A, rows: usize) -> io::Result<A>
+```
+
+Run an app in `rows` rows below the prompt, rather than on a screen of its own, until it
+quits, then hand it back. What it last drew stays where it was, in the terminal's
+scrollback with everything before it, and the prompt comes back below: for a picker, a
+progress view or a small dashboard that belongs among the commands around it.
+
+It's as `run` in every other way, with two differences: there's no mouse, as a mouse
+reports rows counted from the top of the screen and an inline app doesn't know which row
+it starts on; and pictures (`Frame::image`) and the window's colour
+(`Frame::set_window_color`) are left out, as they'd reach past its rows. `rows` is
+kept to the terminal's height, and the app is told its size as `rows` tall.
+
+```rust
+use tinsel::app::{self, App, Frame, List};
+
+struct Pick(usize);
+
+impl App for Pick {
+    fn view(&self, frame: &mut Frame) {
+        frame.render(frame.area(), List::new(["api", "worker", "cron"]).selected(self.0));
+    }
+}
+
+app::run_inline(Pick(0), 3)?;
+```
+
+**Errors**
+
+As `run`'s.
+
 ## Waker
 
 `tinsel::app::Waker` · struct

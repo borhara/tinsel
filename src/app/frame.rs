@@ -331,6 +331,24 @@ pub struct Frame {
     window_color: Option<Rgb>,
     background: Ink,
     images: Vec<(Rect, crate::image::Image)>,
+    /// Drawn below the prompt by [`run_inline`](super::run_inline) rather than on a screen of
+    /// its own: rows are counted from where the app's rows begin, saved with `ESC 7`.
+    pub(super) inline: bool,
+}
+
+/// Move the terminal's cursor to column `x` of row `y` of the app: on the screen, or below the
+/// prompt counted from the spot saved as an inline app started.
+fn goto(out: &mut String, y: usize, x: usize, inline: bool) {
+    if !inline {
+        let _ = write!(out, "\x1b[{};{}H", y + 1, x + 1);
+        return;
+    }
+    out.push_str("\x1b8");
+    // CSI 0 B moves down one row, not zero
+    if y > 0 {
+        let _ = write!(out, "\x1b[{y}B");
+    }
+    let _ = write!(out, "\x1b[{}G", x + 1);
 }
 
 /// Where a frame shows the terminal's cursor, and how: from [`Frame::cursor`].
@@ -386,6 +404,7 @@ impl Frame {
             window_color: None,
             background: Ink::Default,
             images: Vec::new(),
+            inline: false,
         }
     }
 
@@ -1274,7 +1293,8 @@ impl Frame {
     }
 
     fn push_whole_row(&self, y: usize, out: &mut String) {
-        let _ = write!(out, "\x1b[{};1H\x1b[0m", y + 1);
+        goto(out, y, 0, self.inline);
+        out.push_str("\x1b[0m");
         self.push_row(y, out);
         // with wrapping off, a full row leaves the cursor on its last cell, which erasing
         // to the end of the line would take with it
@@ -1314,7 +1334,8 @@ impl Frame {
             while end < row.len() && row[end].ch == '\0' {
                 end += 1;
             }
-            let _ = write!(out, "\x1b[{};{}H\x1b[0m", y + 1, start + 1);
+            goto(out, y, start, self.inline);
+            out.push_str("\x1b[0m");
             let mut style = Style::default();
             for cell in &row[start..end] {
                 if cell.ch == '\0' {
@@ -1348,6 +1369,10 @@ impl Frame {
     /// The escape that colours the terminal's background, if this frame wants a colour other
     /// than `shown`.
     pub(crate) fn window_color_escape(&self, shown: Option<Rgb>) -> String {
+        // the window colour belongs to the whole terminal, not an inline app's few rows
+        if self.inline {
+            return String::new();
+        }
         match self.window_color {
             Some(c) if Some(c) != shown => format!("\x1b]11;#{:02x}{:02x}{:02x}\x07", c.0, c.1, c.2),
             _ => String::new(),
@@ -1374,7 +1399,9 @@ impl Frame {
         } else {
             format!("\x1b[{} q", shape.code())
         };
-        (hide, format!("\x1b[{};{}H{shape}\x1b[?25h", y + 1, x + 1))
+        let mut at = String::new();
+        goto(&mut at, y, x, self.inline);
+        (hide, format!("{at}{shape}\x1b[?25h"))
     }
 }
 
@@ -1611,6 +1638,40 @@ mod tests {
         f.print(f.area(), 0, "a日|");
         f.print(f.area(), 0, "本");
         assert_eq!(f.row_text(0), "本 |");
+    }
+
+    #[test]
+    fn inline_frames_count_rows_from_where_the_app_began() {
+        crate::set_color_mode(crate::ColorMode::None);
+        let mut f = Frame::new(6, 3);
+        f.inline = true;
+        f.print(f.area(), 0, "top");
+        f.print(f.area(), 2, "end");
+        let sent = f.diff(None);
+        assert!(!sent.contains(";1H"), "no place on the screen: {sent:?}");
+        assert!(
+            sent.starts_with("\x1b8\x1b[1G"),
+            "the first row from the saved spot: {sent:?}"
+        );
+        assert!(sent.contains("\x1b8\x1b[2B\x1b[1G"), "the third two below it: {sent:?}");
+        let mut next = f.clone();
+        next.print(Rect::new(4, 2, 2, 1), 0, "!");
+        assert!(
+            next.diff(Some(&f)).starts_with("\x1b8\x1b[2B\x1b[5G"),
+            "{:?}",
+            next.diff(Some(&f))
+        );
+    }
+
+    #[test]
+    fn an_inline_cursor_is_placed_from_the_saved_spot_and_the_window_left_alone() {
+        let mut f = Frame::new(6, 3);
+        f.inline = true;
+        f.set_cursor(2, 1, CursorShape::Bar);
+        let (_, place) = f.cursor_escape(None, true);
+        assert!(place.starts_with("\x1b8\x1b[1B\x1b[3G"), "{place:?}");
+        f.set_window_color(Rgb(1, 2, 3));
+        assert_eq!(f.window_color_escape(None), "");
     }
 
     #[test]
