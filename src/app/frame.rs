@@ -172,7 +172,30 @@ struct Style {
 impl Style {
     /// Apply the parameters of one `ESC [ … m`.
     fn apply(&mut self, params: &str) {
-        let mut it = params.split(';').map(|p| p.parse::<u16>().unwrap_or(0));
+        self.apply_bytes(params.as_bytes());
+    }
+
+    /// [`apply`](Style::apply) on the bytes between `ESC [` and `m`, as [`Frame::write`]
+    /// finds them. A parameter that isn't a number counts as 0, as `str::parse` would have it.
+    fn apply_bytes(&mut self, params: &[u8]) {
+        fn number(p: &[u8]) -> u16 {
+            let digits = p.strip_prefix(b"+").unwrap_or(p);
+            if digits.is_empty() {
+                return 0;
+            }
+            let mut n: u32 = 0;
+            for &d in digits {
+                if !d.is_ascii_digit() {
+                    return 0;
+                }
+                n = n * 10 + u32::from(d - b'0');
+                if n > u32::from(u16::MAX) {
+                    return 0;
+                }
+            }
+            n as u16
+        }
+        let mut it = params.split(|&b| b == b';').map(number);
         while let Some(p) = it.next() {
             match p {
                 0 => *self = Style::default(),
@@ -1001,41 +1024,63 @@ impl Frame {
         let row = y * self.width;
         let mut col = x;
         let mut style = Style::default();
-        let mut chars = text.chars().peekable();
+        let bytes = text.as_bytes();
+        let mut i = 0;
         // the cell the last character went in, for marks that follow it
         let mut last: Option<usize> = None;
-        while let Some(c) = chars.next() {
-            if c == '\x1b' {
-                match chars.next() {
-                    Some('[') => {
-                        let mut params = String::new();
-                        for c in chars.by_ref() {
-                            if ('@'..='~').contains(&c) {
-                                if c == 'm' {
-                                    style.apply(&params);
-                                }
-                                break;
-                            }
-                            params.push(c);
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == 0x1b {
+                i += 1;
+                match bytes.get(i) {
+                    Some(b'[') => {
+                        i += 1;
+                        let start = i;
+                        while i < bytes.len() && !(b'@'..=b'~').contains(&bytes[i]) {
+                            i += 1;
                         }
+                        if bytes.get(i) == Some(&b'm') {
+                            style.apply_bytes(&bytes[start..i]);
+                        }
+                        i += 1;
                     }
                     // OSC (hyperlinks): there's no keeping them in a cell, so they're dropped
-                    Some(']') => {
-                        while let Some(c) = chars.next() {
-                            if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                    Some(b']') => {
+                        i += 1;
+                        while i < bytes.len() {
+                            let b = bytes[i];
+                            i += 1;
+                            if b == 0x07 {
+                                break;
+                            }
+                            if b == 0x1b && bytes.get(i) == Some(&b'\\') {
+                                i += 1;
                                 break;
                             }
                         }
                     }
-                    _ => {}
+                    // any other escape: drop it along with the next whole character
+                    Some(_) => i += text[i..].chars().next().map_or(1, char::len_utf8),
+                    None => {}
                 }
                 continue;
             }
-            let c = if c == '\t' { ' ' } else { c };
-            let w = char_width(c);
-            if c.is_control() {
-                continue;
-            }
+            // fast path: ASCII needs no UTF-8 decoding or width lookup
+            let (c, w) = if b < 0x80 {
+                i += 1;
+                match b {
+                    b'\t' => (' ', 1),
+                    0x20..0x7f => (b as char, 1),
+                    _ => continue,
+                }
+            } else {
+                let c = text[i..].chars().next().unwrap_or('\0');
+                i += c.len_utf8();
+                if c.is_control() {
+                    continue;
+                }
+                (c, char_width(c))
+            };
             if w == 0 {
                 // a joiner or an emoji selector would have the terminal draw something wider
                 // than the cells set aside for it, so those are still left out
