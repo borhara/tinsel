@@ -250,6 +250,10 @@ impl Drop for Ui {
             let lines = self.frame.lines.iter().map(|l| text::strip_ansi(l).trim().to_string());
             SCRIPT.with(|s| s.borrow_mut().as_mut().map(|s| s.answered.extend(lines)));
         }
+        // a question we went back from left nothing for the next to join onto
+        if rail::open() && !self.frame.lines.is_empty() && (self.record || !self.frame.offscreen) {
+            rail::put(rail::piece());
+        }
     }
 }
 

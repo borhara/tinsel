@@ -1185,3 +1185,68 @@ fn a_form_takes_toggles_sliders_and_ranks_and_keeps_their_answers_to_change() {
     assert_eq!(answers.order("order"), [0, 1]);
     assert_eq!(keys.answered(), ["●  TypeScript  on", "●  Pods  4", "●  Order  x, y"]);
 }
+
+#[test]
+fn a_rail_runs_from_the_intro_past_each_answer_to_the_outro() {
+    use crate::app::Key as K;
+    let keys = script([K::Enter, K::Char('y')]);
+    intro("create-app");
+    Toggle::new("TypeScript").default(true).ask().unwrap();
+    confirm("Install?", false).unwrap();
+    outro("all set");
+    assert_eq!(
+        keys.answered(),
+        [
+            "┌  create-app",
+            "│",
+            "●  TypeScript  on",
+            "│",
+            "●  Install?  yes",
+            "│",
+            "└  all set"
+        ]
+    );
+    let keys = script([K::Enter]);
+    confirm("Again?", true).unwrap();
+    assert_eq!(keys.answered(), ["●  Again?  yes"], "closed, the rail's gone");
+}
+
+#[test]
+fn a_form_on_a_rail_joins_its_answers_and_takes_the_new_questions() {
+    use crate::app::Key as K;
+    let keys = script([
+        K::Enter,
+        K::Right,
+        K::Enter,
+        K::Char(' '),
+        K::Down,
+        K::Char(' '),
+        K::Enter,
+        K::Enter,
+    ]);
+    intro("setup");
+    let answers = Form::new()
+        .question("ts", Toggle::new("TypeScript"))
+        .question("pods", Slider::new("Pods", 1, 5))
+        .question("order", Rank::new("Order").options(["x", "y"]))
+        .ask()
+        .unwrap();
+    outro("done");
+    assert!(!answers.yes("ts"));
+    assert_eq!(answers.number("pods"), 2);
+    assert_eq!(answers.order("order"), [1, 0]);
+    assert_eq!(
+        keys.answered(),
+        [
+            "┌  setup",
+            "│",
+            "●  TypeScript  off",
+            "│",
+            "●  Pods  2",
+            "│",
+            "●  Order  y, x",
+            "│",
+            "└  done"
+        ]
+    );
+}

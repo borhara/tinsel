@@ -163,6 +163,7 @@ mod editor;
 mod form;
 mod input;
 mod list;
+mod rail;
 mod rank;
 mod script;
 mod slider;
@@ -171,5 +172,6 @@ mod tests;
 mod toggle;
 mod ui;
 
+pub use self::rail::{intro, outro, outro_cancel};
 use self::ui::*;
 pub use self::{date::*, editor::*, form::*, input::*, list::*, rank::*, script::*, slider::*, toggle::*};

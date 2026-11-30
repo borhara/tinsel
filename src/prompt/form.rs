@@ -314,10 +314,12 @@ impl<'a> Form<'a> {
             let asking = changing.unwrap_or(step);
             if asking < count {
                 // everything answered so far stays on screen above, except the one being asked
-                ui.frame.above = (0..count)
-                    .filter(|&i| i != asking && answers[i].is_some() && (changing.is_some() || i < asking))
-                    .map(|i| lines[i].clone())
-                    .collect();
+                ui.frame.above = railed(
+                    (0..count)
+                        .filter(|&i| i != asking && answers[i].is_some() && (changing.is_some() || i < asking))
+                        .map(|i| lines[i].clone()),
+                    true,
+                );
                 let back = changing.is_none() && asking > 0;
                 let (_, question) = &mut self.questions[asking];
                 match question.run(ui, back, answers[asking].as_ref()) {
@@ -336,7 +338,7 @@ impl<'a> Form<'a> {
                 continue;
             }
             // all answered: look them over
-            ui.frame.above = lines.clone();
+            ui.frame.above = railed(lines.iter().cloned(), true);
             let mut review = Select::new("All good?").option("yes, carry on").heading("change");
             for ((_, q), answer) in self.questions.iter().zip(&shown) {
                 review = review.option(q.question()).note(text::truncate(answer, 30));
@@ -350,7 +352,8 @@ impl<'a> Form<'a> {
                 Err(e) => return Err(e),
             }
         }
-        ui.frame.above = lines;
+        // the last answer's bit of rail is drawn once the form itself is answered
+        ui.frame.above = railed(lines.into_iter(), false);
         let list = self
             .questions
             .iter()
@@ -425,6 +428,22 @@ impl Answers {
             other => panic!("{name:?} wasn't a MultiSelect: {other:?}"),
         }
     }
+}
+
+/// Answered lines with a piece of rail after each while one is open, as questions asked one
+/// at a time would leave them, except after the last unless `last` says to.
+fn railed(lines: impl Iterator<Item = String>, last: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in lines {
+        out.push(line);
+        if rail::open() {
+            out.push(rail::piece());
+        }
+    }
+    if rail::open() && !last {
+        out.pop();
+    }
+    out
 }
 
 #[cfg(test)]

@@ -8497,6 +8497,67 @@ pub type Result<T> = std::result::Result<T, Error>
 
 What every question returns.
 
+## intro
+
+`tinsel::prompt::intro` · fn
+
+```rust
+pub fn intro(title: &str)
+```
+
+Open a run of questions with a title: from here to `outro`, a thin line runs down the
+side of them, joining each answer to the next, as a setup wizard draws itself.
+
+```rust
+use tinsel::prompt;
+
+prompt::intro("create-app");
+let name = prompt::input("Project name", Some("my-app"))?;
+let ts = prompt::toggle("TypeScript", true)?;
+prompt::outro("all set: cd my-app to start");
+```
+
+```text
+  ┌  create-app
+  │
+  ●  Project name  my-app
+  │
+  ●  TypeScript  on
+  │
+  └  all set: cd my-app to start
+```
+
+## outro
+
+`tinsel::prompt::outro` · fn
+
+```rust
+pub fn outro(message: &str)
+```
+
+Close the run of questions `intro` opened, with a last word.
+
+## outro_cancel
+
+`tinsel::prompt::outro_cancel` · fn
+
+```rust
+pub fn outro_cancel(message: &str)
+```
+
+Close the run of questions `intro` opened, when they were cancelled or something went
+wrong: the last word is in red.
+
+```rust
+use tinsel::prompt;
+
+prompt::intro("create-app");
+if let Err(prompt::Error::Cancelled) = prompt::input("Project name", None) {
+    prompt::outro_cancel("nothing was made");
+    std::process::exit(130);
+}
+```
+
 ## Date
 
 `tinsel::prompt::Date` · struct
