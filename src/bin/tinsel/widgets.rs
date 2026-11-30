@@ -29,10 +29,12 @@ struct Gallery {
     files: FilePicker,
     picked: Option<String>,
     page: usize,
+    /// Below the prompt, where there's no mouse to drag the split with.
+    inline: bool,
 }
 
 impl Gallery {
-    fn new(tab: usize) -> Self {
+    fn new(tab: usize, inline: bool) -> Self {
         let tree = Tree::new("tinsel")
             .child(
                 Tree::new("src")
@@ -68,12 +70,14 @@ impl Gallery {
             files: FilePicker::new("."),
             picked: None,
             page: 0,
+            inline,
         }
     }
 
     /// The keys the footer shows for the tab that's open.
     fn keys(&self) -> Vec<(&'static str, &'static str)> {
         let mut keys = match TABS[self.tab] {
+            "tree" if self.inline => vec![("↑↓", "move"), ("←→", "close · open"), ("[ ]", "move the line")],
             "tree" => vec![("↑↓", "move"), ("←→", "close · open"), ("drag", "the line")],
             "canvas" => vec![],
             "clocks" => vec![("space", "stopwatch"), ("t", "timer"), ("r", "reset")],
@@ -245,6 +249,11 @@ impl App for Gallery {
         match TABS[self.tab] {
             "tree" => {
                 self.split.handle(event);
+                match event {
+                    Event::Key(Key::Char('[')) => self.split.nudge(-2),
+                    Event::Key(Key::Char(']')) => self.split.nudge(2),
+                    _ => {}
+                }
                 self.tree_state.handle(&self.tree, event);
             }
             "clocks" => match event {
@@ -296,8 +305,12 @@ impl App for Gallery {
     }
 }
 
-/// `tinsel widgets [TAB]`: the gallery on a terminal, or one frame of it in a pipe.
-pub fn run(tab: Option<&str>) {
+/// Rows the gallery takes below the prompt with `--inline`.
+const INLINE_ROWS: usize = 16;
+
+/// `tinsel widgets [TAB] [--inline]`: the gallery full screen, or below the prompt, on a
+/// terminal; one frame of it in a pipe.
+pub fn run(tab: Option<&str>, inline: bool) {
     let tab = match tab {
         None => 0,
         Some(name) => TABS
@@ -310,11 +323,21 @@ pub fn run(tab: Option<&str>) {
                 ))
             }),
     };
+    let rows = if inline { INLINE_ROWS } else { 24 };
     if !std::io::stdout().is_terminal() {
-        println!("{}", app::snapshot(&Gallery::new(tab), tinsel::terminal_width(), 24));
+        println!(
+            "{}",
+            app::snapshot(&Gallery::new(tab, inline), tinsel::terminal_width(), rows)
+        );
         return;
     }
-    if let Err(e) = app::run(Gallery::new(tab)) {
+    let gallery = Gallery::new(tab, inline);
+    let ran = if inline {
+        app::run_inline(gallery, INLINE_ROWS)
+    } else {
+        app::run(gallery)
+    };
+    if let Err(e) = ran {
         tinsel::error(&e.to_string());
         std::process::exit(1);
     }

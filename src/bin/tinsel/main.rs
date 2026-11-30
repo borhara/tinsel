@@ -4,7 +4,7 @@
 //!   tinsel showcase [SECTION] [--spinner NAME]   every component (or one section), then the deploy
 //!   tinsel demo [--fail] [--spinner NAME]        just the deploy
 //!   tinsel prompts                               the interactive questions
-//!   tinsel widgets [TAB]                         the app widgets, full screen
+//!   tinsel widgets [TAB] [--inline]              the app widgets, full screen or below the prompt
 //!   tinsel timings [APP]                         what Live has learned about step durations
 //!   tinsel help                                  all of this, with a little entrance
 //!
@@ -191,6 +191,8 @@ struct Args {
     spinner: Spinner,
     bar: tinsel::BarStyle,
     fail: bool,
+    /// `widgets` below the prompt rather than full screen.
+    inline: bool,
     help: bool,
     version: bool,
 }
@@ -245,6 +247,7 @@ fn parse(raw: impl IntoIterator<Item = String>) -> Args {
             "--quiet" if tinsel::output() != Output::Json => tinsel::set_output(Output::Quiet),
             "--quiet" => {}
             "--fail" => args.fail = true,
+            "--inline" => args.inline = true,
             "--help" | "-h" => args.help = true,
             "--version" | "-V" => args.version = true,
             _ if flag.starts_with('-') && flag != "-" => usage_error(&format!("there's no flag called {flag}")),
@@ -272,6 +275,9 @@ fn parse(raw: impl IntoIterator<Item = String>) -> Args {
     }
     if args.fail && !matches!(args.command.as_deref(), Some("demo")) {
         usage_error("--fail only goes with demo");
+    }
+    if args.inline && !matches!(args.command.as_deref(), Some("widgets")) {
+        usage_error("--inline only goes with widgets");
     }
     args
 }
@@ -304,7 +310,7 @@ fn main() {
             gap();
         }
         Some("docs") => docs::run(operand),
-        Some("widgets") => widgets::run(operand),
+        Some("widgets") => widgets::run(operand, args.inline),
         Some("doctor") => {
             gap();
             tinsel::doctor().print();
