@@ -1,9 +1,14 @@
-//! tinsel against ratatui, frame for frame: lay out the same screen, draw it into each
-//! crate's buffer, and turn it into the bytes a terminal is sent. Run with
-//! `cargo run --release` from this directory.
+//! tinsel against other crates. Full screens against ratatui and cursive, frame for frame:
+//! lay out the same screen, draw it into each crate's buffer, and turn it into the bytes a
+//! terminal is sent. Tables against comfy-table and tabled, and progress bars against
+//! indicatif. Run with `cargo run --release` from this directory, or
+//! `cargo run --release -- [workload] [crate]` for less.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
+
+mod cursive_side;
+mod others;
 
 const W: u16 = 200;
 const H: u16 = 50;
@@ -265,13 +270,36 @@ fn time(mut frame: impl FnMut(usize) -> usize) -> (Duration, usize) {
     (samples[samples.len() / 2], bytes)
 }
 
+/// Print each crate's time and size, against the fastest.
+fn report(results: Vec<(&str, Duration, usize)>, unit: &str) {
+    let Some(best) = results.iter().map(|r| r.1).min() else {
+        return;
+    };
+    for (who, t, bytes) in results {
+        let ratio = t.as_secs_f64() / best.as_secs_f64();
+        let size = if unit.is_empty() {
+            String::new()
+        } else {
+            format!("{bytes:>7} {unit}")
+        };
+        let (n, per) = match t.as_secs_f64() {
+            s if s >= 1e-3 => (s * 1e3, "ms"),
+            s => (s * 1e6, "µs"),
+        };
+        println!("  {who:<14} {n:>9.1} {per}  {size:<13}  {ratio:>5.2}×");
+    }
+    println!();
+}
+
 fn main() {
     // `cargo run --release -- [workload] [crate]`: either narrows down what's timed
     let filter = std::env::args().nth(1);
     let only = std::env::args().nth(2);
+    let wants = |name: &str| filter.as_ref().is_none_or(|f| name.contains(f.as_str()));
     let mut contenders: Vec<Box<dyn Contender>> = vec![
         Box::new(tinsel_side::Tinsel::new()),
         Box::new(ratatui_side::Ratatui::new()),
+        Box::new(cursive_side::Cursive::new()),
     ];
     contenders.retain(|c| only.as_ref().is_none_or(|o| c.name() == o));
     type Workload = (&'static str, fn(&mut dyn Contender, usize) -> usize);
@@ -303,7 +331,7 @@ fn main() {
     ];
     println!("{W}×{H} cells, median per frame\n");
     for (name, work) in workloads {
-        if filter.as_ref().is_some_and(|f| !name.contains(f.as_str())) {
+        if !wants(name) {
             continue;
         }
         println!("{name}");
@@ -312,14 +340,12 @@ fn main() {
             let (t, bytes) = time(|n| work(&mut **c, n));
             results.push((c.name(), t, bytes));
         }
-        let best = results.iter().map(|r| r.1).min().unwrap();
-        for (who, t, bytes) in results {
-            let ratio = t.as_secs_f64() / best.as_secs_f64();
-            println!(
-                "  {who:<8} {:>9.1} µs  {bytes:>7} bytes  {ratio:>5.2}×",
-                t.as_secs_f64() * 1e6
-            );
-        }
-        println!();
+        report(results, "bytes");
+    }
+    if wants("table") {
+        others::tables(only.as_deref());
+    }
+    if wants("progress") {
+        others::progress(only.as_deref());
     }
 }
