@@ -62,6 +62,29 @@ enum Ink {
 }
 
 impl Ink {
+    /// The SGR parameters that set this ink, `layer` 38 for the text and 48 behind it.
+    fn push_sgr(self, layer: u8, out: &mut String) {
+        match self {
+            Ink::Default => push_number(out, layer + 1),
+            Ink::Indexed(n) if n < 8 => push_number(out, layer - 8 + n),
+            Ink::Indexed(n) if n < 16 => push_number(out, layer + 52 + n - 8),
+            Ink::Indexed(n) => {
+                push_number(out, layer);
+                out.push_str(";5;");
+                push_number(out, n);
+            }
+            Ink::Rgb(r, g, b) => {
+                push_number(out, layer);
+                out.push_str(";2;");
+                push_number(out, r);
+                out.push(';');
+                push_number(out, g);
+                out.push(';');
+                push_number(out, b);
+            }
+        }
+    }
+
     /// The colour a terminal shows for this ink, or `None` for its own default.
     fn rgb(self) -> Option<Rgb> {
         // the 16 named colours as most terminals draw them out of the box
@@ -236,27 +259,18 @@ impl Style {
     /// The escape code that sets exactly this style from scratch.
     fn sgr(&self, out: &mut String) {
         out.push_str("\x1b[0");
-        for (bit, code) in [
-            (BOLD, 1),
-            (DIM, 2),
-            (ITALIC, 3),
-            (UNDERLINE, 4),
-            (BLINK, 5),
-            (REVERSE, 7),
-        ] {
+        for (bit, code) in ATTR_CODES {
             if self.attrs & bit != 0 {
-                let _ = write!(out, ";{code}");
+                out.push(';');
+                push_number(out, code);
             }
         }
         // written straight into `out`: this runs for every change of style on every row sent
         for (ink, layer) in [(self.fg, 38), (self.bg, 48)] {
-            let _ = match ink {
-                Ink::Default => Ok(()),
-                Ink::Indexed(n) if n < 8 => write!(out, ";{}", layer - 8 + n as u16),
-                Ink::Indexed(n) if n < 16 => write!(out, ";{}", layer + 52 + n as u16 - 8),
-                Ink::Indexed(n) => write!(out, ";{layer};5;{n}"),
-                Ink::Rgb(r, g, b) => write!(out, ";{layer};2;{r};{g};{b}"),
-            };
+            if ink != Ink::Default {
+                out.push(';');
+                ink.push_sgr(layer, out);
+            }
         }
         out.push('m');
     }
@@ -304,7 +318,12 @@ impl Cell {
 
     /// The character, with any marks on it.
     fn push_to(&self, out: &mut String) {
-        out.push(if crate::glyphs::ascii() {
+        self.push_ascii(out, crate::glyphs::ascii());
+    }
+
+    /// [`push_to`](Cell::push_to), told whether symbols are being drawn in ASCII.
+    fn push_ascii(&self, out: &mut String, ascii: bool) {
+        out.push(if ascii {
             crate::glyphs::ascii_for(self.ch).unwrap_or(self.ch)
         } else {
             self.ch
@@ -410,6 +429,174 @@ impl CursorShape {
         }
     }
 }
+
+/// Writes cells for a terminal, keeping track of the style it's been left in, so a change of
+/// style sends only what differs, and a run of blanks is erased rather than sent a space at a
+/// time.
+struct Sender {
+    buf: String,
+    /// `None` until the first style is sent, as nothing is known of the terminal's before.
+    style: Option<Style>,
+    ascii: bool,
+}
+
+impl Sender {
+    fn new(buf: String) -> Sender {
+        Sender {
+            buf,
+            style: None,
+            ascii: crate::glyphs::ascii(),
+        }
+    }
+
+    /// Change the terminal's style to `to`.
+    fn restyle(&mut self, to: Style) {
+        let Some(from) = self.style else {
+            to.sgr(&mut self.buf);
+            self.style = Some(to);
+            return;
+        };
+        if from == to {
+            return;
+        }
+        // send only what changed, or reset and send everything if that's shorter
+        let start = self.buf.len();
+        self.buf.push_str("\x1b[");
+        let mut first = true;
+        let mut param = |buf: &mut String, n: u8| {
+            if !first {
+                buf.push(';');
+            }
+            first = false;
+            push_number(buf, n);
+        };
+        let mut add = to.attrs & !from.attrs;
+        let gone = from.attrs & !to.attrs;
+        if gone & (BOLD | DIM) != 0 {
+            param(&mut self.buf, 22);
+            add |= to.attrs & (BOLD | DIM);
+        }
+        for (bit, code) in [(ITALIC, 23), (UNDERLINE, 24), (BLINK, 25), (REVERSE, 27)] {
+            if gone & bit != 0 {
+                param(&mut self.buf, code);
+            }
+        }
+        for (bit, code) in ATTR_CODES {
+            if add & bit != 0 {
+                param(&mut self.buf, code);
+            }
+        }
+        if from.fg != to.fg {
+            if !first {
+                self.buf.push(';');
+            }
+            first = false;
+            to.fg.push_sgr(38, &mut self.buf);
+        }
+        if from.bg != to.bg {
+            if !first {
+                self.buf.push(';');
+            }
+            to.bg.push_sgr(48, &mut self.buf);
+        }
+        self.buf.push('m');
+        let changes = self.buf.len();
+        to.sgr(&mut self.buf);
+        if self.buf.len() - changes < changes - start {
+            self.buf.replace_range(start..changes, "");
+        } else {
+            self.buf.truncate(changes);
+        }
+        self.style = Some(to);
+    }
+
+    /// Leave the terminal with no background, for erasing.
+    fn unshaded(&mut self) {
+        match self.style {
+            Some(s) if s.bg == Ink::Default && s.attrs & REVERSE == 0 => {}
+            Some(s) => self.restyle(Style {
+                bg: Ink::Default,
+                attrs: s.attrs & !REVERSE,
+                ..s
+            }),
+            None => self.restyle(Style::default()),
+        }
+    }
+
+    /// Send `cells` from where the cursor is. `last` says nothing follows them on the row, so
+    /// the cursor needn't be moved past blanks at their end.
+    fn cells(&mut self, cells: &[Cell], last: bool) {
+        let mut i = 0;
+        while i < cells.len() {
+            let cell = &cells[i];
+            if cell.ch == '\0' {
+                i += 1;
+                continue;
+            }
+            let plain = |c: &Cell| c.ch == ' ' && c.marks[0] == '\0' && c.style.blank();
+            if plain(cell) {
+                let run = cells[i..].iter().take_while(|c| plain(c)).count();
+                let to_end = last && i + run == cells.len();
+                let cost = 3 + digits(run) + if to_end { 0 } else { 3 + digits(run) };
+                if run > cost {
+                    self.unshaded();
+                    self.buf.push_str("\x1b[");
+                    push_number(&mut self.buf, run);
+                    self.buf.push('X');
+                    if !to_end {
+                        self.buf.push_str("\x1b[");
+                        push_number(&mut self.buf, run);
+                        self.buf.push('C');
+                    }
+                    i += run;
+                    continue;
+                }
+            }
+            // on a space only the background, underline and reverse are visible
+            let unseen = cell.ch == ' '
+                && cell.marks[0] == '\0'
+                && self.style.is_some_and(|s| {
+                    s.bg == cell.style.bg && (s.attrs | cell.style.attrs) & (UNDERLINE | REVERSE) == 0
+                });
+            if !unseen {
+                self.restyle(cell.style);
+            }
+            cell.push_ascii(&mut self.buf, self.ascii);
+            i += 1;
+        }
+    }
+}
+
+fn digits(n: usize) -> usize {
+    n.checked_ilog10().map_or(1, |d| d as usize + 1)
+}
+
+/// Add a number in decimal, without the machinery of `write!`.
+fn push_number(out: &mut String, n: impl Into<usize>) {
+    let mut n: usize = n.into();
+    let mut digits = [0u8; 20];
+    let mut i = digits.len();
+    loop {
+        i -= 1;
+        digits[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    // only ASCII digits
+    out.push_str(std::str::from_utf8(&digits[i..]).unwrap_or_default());
+}
+
+/// Each attribute's bit and the SGR parameter that turns it on.
+const ATTR_CODES: [(u8, u8); 6] = [
+    (BOLD, 1),
+    (DIM, 2),
+    (ITALIC, 3),
+    (UNDERLINE, 4),
+    (BLINK, 5),
+    (REVERSE, 7),
+];
 
 impl Frame {
     /// An empty frame `width` columns by `height` rows. Apps are given theirs; this is for
@@ -1296,31 +1483,37 @@ impl Frame {
     /// What to send the terminal to turn `prev` (if it's the same size) into this frame.
     pub(crate) fn diff(&self, prev: Option<&Frame>) -> String {
         let prev = prev.filter(|p| p.width == self.width && p.height == self.height);
-        let mut out = String::new();
+        let mut out = Sender::new(String::new());
         if self.width == 0 {
-            return out;
+            return out.buf;
         }
-        let mut whole = String::new();
+        let mut whole = Sender::new(String::new());
         for y in 0..self.height {
             let span = y * self.width..(y + 1) * self.width;
             let Some(prev) = prev else {
-                self.push_whole_row(y, &mut out);
+                self.send_whole_row(y, &mut out);
                 continue;
             };
             if prev.cells[span.clone()] == self.cells[span.clone()] {
                 continue;
             }
             // a few changed cells are sent on their own, unless the whole row is shorter
-            let start = out.len();
-            self.push_changes(y, &prev.cells[span], &mut out);
-            whole.clear();
-            self.push_whole_row(y, &mut whole);
-            if whole.len() <= out.len() - start {
-                out.truncate(start);
-                out.push_str(&whole);
+            let start = out.buf.len();
+            whole.buf.clear();
+            whole.style = out.style;
+            self.send_changes(y, &prev.cells[span], &mut out);
+            self.send_whole_row(y, &mut whole);
+            if whole.buf.len() <= out.buf.len() - start {
+                out.buf.truncate(start);
+                out.buf.push_str(&whole.buf);
+                out.style = whole.style;
             }
         }
-        out
+        // reset so whatever comes next (like the prompt under an inline app) starts unstyled
+        if out.style.is_some_and(|s| s != Style::default()) {
+            out.buf.push_str("\x1b[0m");
+        }
+        out.buf
     }
 
     /// [`diff`](Frame::diff), for bench/ to time against other crates without a terminal.
@@ -1337,22 +1530,27 @@ impl Frame {
         self.renew(width, height)
     }
 
-    fn push_whole_row(&self, y: usize, out: &mut String) {
-        goto(out, y, 0, self.inline);
-        out.push_str("\x1b[0m");
-        self.push_row(y, out);
+    /// Row `y` from its first column, the blanks it ends in erased.
+    fn send_whole_row(&self, y: usize, out: &mut Sender) {
+        let row = &self.cells[y * self.width..(y + 1) * self.width];
+        let end = row
+            .iter()
+            .rposition(|c| !(c.ch == ' ' && c.style.blank()))
+            .map_or(0, |i| i + 1);
+        goto(&mut out.buf, y, 0, self.inline);
+        out.cells(&row[..end], end == row.len());
         // with wrapping off, a full row leaves the cursor on its last cell, which erasing
         // to the end of the line would take with it
-        let last = self.cells[(y + 1) * self.width - 1];
-        if last.ch == ' ' && last.style.blank() {
-            out.push_str("\x1b[K");
+        if end < row.len() {
+            out.unshaded();
+            out.buf.push_str("\x1b[K");
         }
     }
 
     /// Send just the runs of row `y` that differ from `before`. Runs a few cells apart are
     /// joined, as rewriting a short gap costs less than moving the cursor over it, and a run
     /// never starts or ends halfway through a wide character.
-    fn push_changes(&self, y: usize, before: &[Cell], out: &mut String) {
+    fn send_changes(&self, y: usize, before: &[Cell], out: &mut Sender) {
         const GAP: usize = 6;
         let row = &self.cells[y * self.width..(y + 1) * self.width];
         let mut x = 0;
@@ -1379,22 +1577,8 @@ impl Frame {
             while end < row.len() && row[end].ch == '\0' {
                 end += 1;
             }
-            goto(out, y, start, self.inline);
-            out.push_str("\x1b[0m");
-            let mut style = Style::default();
-            for cell in &row[start..end] {
-                if cell.ch == '\0' {
-                    continue;
-                }
-                if cell.style != style {
-                    cell.style.sgr(out);
-                    style = cell.style;
-                }
-                cell.push_to(out);
-            }
-            if style != Style::default() {
-                out.push_str("\x1b[0m");
-            }
+            goto(&mut out.buf, y, start, self.inline);
+            out.cells(&row[start..end], true);
             x = end;
         }
     }
@@ -1453,6 +1637,24 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diffs_send_only_what_changes_of_a_style_and_erase_runs_of_blanks() {
+        let mut f = Frame::new(40, 1);
+        f.print(
+            f.area(),
+            0,
+            "\x1b[38;5;1ma\x1b[1mb\x1b[22;38;5;2mc d                    \x1b[38;5;3me",
+        );
+        let sent = f.diff(None);
+        // only bold is added; turning it off along with the colour is shorter as a reset; the
+        // space between c and d keeps c's colour, since a foreground on a space is invisible
+        assert!(sent.contains("a\x1b[1mb\x1b[0;32mc d"), "{sent:?}");
+        // the twenty blanks are erased (ECH) and skipped over, not sent as spaces
+        assert!(sent.contains("d\x1b[20X\x1b[20C\x1b[33me"), "{sent:?}");
+        // and it ends with a reset
+        assert!(sent.ends_with("\x1b[0m"), "{sent:?}");
+    }
 
     #[test]
     fn accents_written_after_their_letter_stay_on_it() {
