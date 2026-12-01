@@ -97,7 +97,9 @@ fn with_mods(key: Key, mods: Mods) -> Option<Key> {
         Key::Char(c) if mods == Mods::ALT | Mods::SHIFT && c.is_alphabetic() => {
             Some(Key::Alt(c.to_uppercase().next().unwrap_or(c)))
         }
-        Key::Char(_) | Key::Ctrl(_) | Key::Alt(_) | Key::Esc | Key::BackTab | Key::Mod(..) => None,
+        // anything else held with Ctrl: Ctrl-Shift-a, Ctrl-Alt-x, Ctrl-1
+        Key::Char(c) if mods.ctrl() => Some(Key::Chord(mods, c.to_lowercase().next().unwrap_or(c))),
+        Key::Char(_) | Key::Ctrl(_) | Key::Alt(_) | Key::Esc | Key::BackTab | Key::Mod(..) | Key::Chord(..) => None,
         named => named_key(named).map(|n| Key::modified(n, mods)),
     }
 }
@@ -123,8 +125,8 @@ fn named_key(key: Key) -> Option<NamedKey> {
 
 /// One key in vim's notation: a character on its own (`x`), or a name between `<` and `>`
 /// with any of `C-`, `A-` (or `M-`) and `S-` before it, in any case: `<Esc>`, `<CR>`,
-/// `<C-r>`, `<A-x>`, `<S-Tab>`, `<C-Up>`, `<F5>`, and `<lt>`, `<Space>` and `<Bar>` for
-/// the characters that would read as something else.
+/// `<C-r>`, `<A-x>`, `<C-S-a>`, `<S-Tab>`, `<C-Up>`, `<F5>`, and `<lt>`, `<Space>` and
+/// `<Bar>` for the characters that would read as something else.
 ///
 /// ```
 /// use tinsel::app::{Key, Mods, NamedKey};
@@ -189,13 +191,17 @@ impl fmt::Display for Key {
             Key::Esc => f.write_str("<Esc>"),
             Key::BackTab => f.write_str("<S-Tab>"),
             Key::Mod(mods, key) => {
-                f.write_str("<")?;
-                for (held, letter) in [(mods.ctrl(), "C-"), (mods.alt(), "A-"), (mods.shift(), "S-")] {
-                    if held {
-                        f.write_str(letter)?;
-                    }
-                }
+                write_mods(f, mods)?;
                 write!(f, "{}>", name(key))
+            }
+            Key::Chord(mods, c) => {
+                write_mods(f, mods)?;
+                match c {
+                    '<' => f.write_str("lt>"),
+                    '>' => f.write_str("gt>"),
+                    ' ' => f.write_str("Space>"),
+                    c => write!(f, "{c}>"),
+                }
             }
             key => match named_key(key) {
                 Some(key) => write!(f, "<{}>", name(key)),
@@ -203,6 +209,17 @@ impl fmt::Display for Key {
             },
         }
     }
+}
+
+/// `<` and the modifiers in `mods`, as `C-`, `A-` and `S-`.
+fn write_mods(f: &mut fmt::Formatter<'_>, mods: Mods) -> fmt::Result {
+    f.write_str("<")?;
+    for (held, letter) in [(mods.ctrl(), "C-"), (mods.alt(), "A-"), (mods.shift(), "S-")] {
+        if held {
+            f.write_str(letter)?;
+        }
+    }
+    Ok(())
 }
 
 impl Key {
@@ -266,18 +283,20 @@ impl Key {
             Key::Alt(c) => format!("⌥{}", c.to_uppercase()),
             Key::Esc => "⎋".into(),
             Key::BackTab => "⇧⇥".into(),
-            Key::Mod(mods, key) => {
-                let mut out = String::new();
-                for (held, mark) in [(mods.ctrl(), '⌃'), (mods.alt(), '⌥'), (mods.shift(), '⇧')] {
-                    if held {
-                        out.push(mark);
-                    }
-                }
-                out + &named(key)
-            }
+            Key::Mod(mods, key) => marks(mods) + &named(key),
+            Key::Chord(mods, ' ') => marks(mods) + "␣",
+            Key::Chord(mods, c) => marks(mods) + &c.to_uppercase().to_string(),
             key => named_key(key).map_or_else(|| format!("{key:?}"), named),
         }
     }
+}
+
+/// The symbols for the modifiers in `mods`, as a Mac's menus order them.
+fn marks(mods: Mods) -> String {
+    [(mods.ctrl(), '⌃'), (mods.alt(), '⌥'), (mods.shift(), '⇧')]
+        .into_iter()
+        .filter_map(|(held, mark)| held.then_some(mark))
+        .collect()
 }
 
 #[cfg(test)]
@@ -315,6 +334,11 @@ mod tests {
             Key::Mod(Mods::CTRL, NamedKey::Left),
             Key::Mod(Mods::SHIFT | Mods::ALT, NamedKey::F(3)),
             Key::Mod(Mods::ALT, NamedKey::Enter),
+            Key::Ctrl('i'),
+            Key::Chord(Mods::CTRL | Mods::SHIFT, 'a'),
+            Key::Chord(Mods::CTRL | Mods::ALT, '<'),
+            Key::Chord(Mods::CTRL, '1'),
+            Key::Chord(Mods::CTRL, ' '),
         ];
         for key in keys {
             assert_eq!(key.to_string().parse::<Key>(), Ok(key), "{key}");
@@ -336,11 +360,14 @@ mod tests {
             ("<Bar>", Key::Char('|')),
             ("<f1>", Key::F(1)),
             ("<S-Up>", Key::Mod(Mods::SHIFT, NamedKey::Up)),
+            ("<C-S-A>", Key::Chord(Mods::CTRL | Mods::SHIFT, 'a')),
+            ("<C-1>", Key::Chord(Mods::CTRL, '1')),
+            ("<C-->", Key::Chord(Mods::CTRL, '-')),
         ] {
             assert_eq!(text.parse::<Key>(), Ok(key), "{text}");
         }
         for bad in [
-            "<a>", "", "ab", "<>", "<C-->", "<C-ab>", "<X-a>", "<F99>", "<C-Esc>", "<C-1>", "<Up",
+            "<a>", "", "ab", "<>", "<S-a>", "<C-ab>", "<X-a>", "<F99>", "<C-Esc>", "<A-S-1>", "<Up",
         ] {
             let err = bad.parse::<Key>().unwrap_err();
             assert!(err.to_string().contains("isn't a key"), "{bad}");

@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 /// - Any other key held with Shift, Alt or Ctrl is [`Key::Mod`], the modifiers and the key:
 ///   Ctrl-← is `Key::Mod(Mods::CTRL, NamedKey::Left)`, Shift-Alt-↑ is
 ///   `Key::Mod(Mods::SHIFT | Mods::ALT, NamedKey::Up)`. Shift-Tab stays [`Key::BackTab`].
+/// - A character held with modifiers that have no variant of their own, Ctrl-Shift-a,
+///   Ctrl-Alt-x or Ctrl-1, is [`Key::Chord`]. Only terminals that speak the kitty keyboard
+///   protocol (kitty, Ghostty, WezTerm, foot, iTerm2, Alacritty) send these, and in those an
+///   app also hears Ctrl-I, Ctrl-M and Ctrl-[ as themselves rather than Tab, Enter and Esc.
 ///
 /// [`Key::mods`] and [`Key::unmodified`] take a key apart, for an app that treats Ctrl-→
 /// like → or wants to know whether Shift was down whatever the key.
@@ -66,6 +70,10 @@ pub enum Key {
     F(u8),
     /// A key that isn't a character, held with modifiers (never [`Mods::NONE`]).
     Mod(Mods, NamedKey),
+    /// A character held with modifiers that [`Key::Ctrl`] and [`Key::Alt`] don't cover:
+    /// Ctrl-Shift-a is `Chord(Mods::CTRL | Mods::SHIFT, 'a')`, a letter always lowercase.
+    /// Only some terminals can send these (see [`Key`]).
+    Chord(Mods, char),
 }
 
 impl Key {
@@ -88,7 +96,7 @@ impl Key {
             Key::Ctrl(_) => Mods::CTRL,
             Key::Alt(_) => Mods::ALT,
             Key::BackTab => Mods::SHIFT,
-            Key::Mod(mods, _) => mods,
+            Key::Mod(mods, _) | Key::Chord(mods, _) => mods,
             _ => Mods::NONE,
         }
     }
@@ -98,7 +106,7 @@ impl Key {
     #[must_use]
     pub fn unmodified(self) -> Key {
         match self {
-            Key::Ctrl(c) | Key::Alt(c) => Key::Char(c),
+            Key::Ctrl(c) | Key::Alt(c) | Key::Chord(_, c) => Key::Char(c),
             Key::BackTab => Key::Tab,
             Key::Mod(_, key) => key.into(),
             key => key,
@@ -204,6 +212,18 @@ impl Mods {
     /// Whether nothing was held.
     pub fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    /// From the number the kitty keyboard protocol puts after a key's code: one more than a
+    /// mask of Shift 1, Alt 2, Ctrl 4, Super 8, Hyper 16, Meta 32 (taken as Alt), and the
+    /// lock keys, which are left out. `None` with Super or Hyper held, which an app can't
+    /// be told about, so the key isn't taken for one without them.
+    fn from_kitty(param: &str) -> Option<Mods> {
+        let bits = param.parse::<u8>().unwrap_or(1).saturating_sub(1);
+        if bits & 24 != 0 {
+            return None;
+        }
+        Some(Mods((bits & 7) | if bits & 32 != 0 { 2 } else { 0 }))
     }
 
     /// From the number xterm puts after a `;` in a key's escape sequence: one more than
@@ -486,14 +506,16 @@ fn csi(bytes: &[u8], done: bool) -> Option<(Option<super::Event>, usize)> {
         (b'I', "") => return Some((Some(Event::Focus(true)), n)),
         (b'O', "") => return Some((Some(Event::Focus(false)), n)),
         (b'Z', _) => return Some((Some(Event::Key(Key::BackTab)), n)),
+        (b'u', p) if !p.starts_with(['?', '<', '>', '=']) => return Some((kitty(params).map(Event::Key), n)),
         (b'A', _) => NamedKey::Up,
         (b'B', _) => NamedKey::Down,
         (b'C', _) => NamedKey::Right,
         (b'D', _) => NamedKey::Left,
         (b'H', _) => NamedKey::Home,
         (b'F', _) => NamedKey::End,
-        // F1 to F4 with modifiers: `ESC [ 1 ; 2 P` is Shift-F1
-        (b @ b'P'..=b'S', _) if !mods.is_empty() => NamedKey::F(b - b'P' + 1),
+        // F1 to F4: `ESC [ 1 ; 2 P` is Shift-F1, and the kitty keyboard protocol sends them
+        // this way unmodified too
+        (b @ b'P'..=b'S', _) => NamedKey::F(b - b'P' + 1),
         (b'~', _) => match code {
             "1" | "7" => NamedKey::Home,
             "4" | "8" => NamedKey::End,
@@ -510,6 +532,55 @@ fn csi(bytes: &[u8], done: bool) -> Option<(Option<super::Event>, usize)> {
         _ => return Some((None, n)),
     };
     Some((Some(Event::Key(Key::modified(key, mods))), n))
+}
+
+/// `ESC [ code ; mods u`, a key as the kitty keyboard protocol reports it: the key's own
+/// character (unshifted), or one of a range of private codes for keys that have none.
+/// Anything after a `:` (shifted keys, press or release) is only sent when asked for, and
+/// isn't. Keys an app has no name for (Insert, media keys, a modifier on its own) are ignored.
+fn kitty(params: &str) -> Option<Key> {
+    let mut parts = params.split(';');
+    let code: u32 = parts.next()?.split(':').next()?.parse().ok()?;
+    let mods = Mods::from_kitty(parts.next().unwrap_or("1").split(':').next()?)?;
+    let named = match code {
+        13 | 57414 => NamedKey::Enter,
+        9 => NamedKey::Tab,
+        8 | 127 => NamedKey::Backspace,
+        27 => return mods.is_empty().then_some(Key::Esc),
+        57417 => NamedKey::Left,
+        57418 => NamedKey::Right,
+        57419 => NamedKey::Up,
+        57420 => NamedKey::Down,
+        57421 => NamedKey::PageUp,
+        57422 => NamedKey::PageDown,
+        57423 => NamedKey::Home,
+        57424 => NamedKey::End,
+        57426 => NamedKey::Delete,
+        57376..=57387 => NamedKey::F((code - 57376 + 13) as u8),
+        // keypad digits and operators, as the characters they type
+        57399..=57413 => return chord(b"0123456789./*-+"[(code - 57399) as usize] as char, mods),
+        57415 => return chord('=', mods),
+        57344.. => return None,
+        code => return chord(char::from_u32(code)?, mods),
+    };
+    Some(Key::modified(named, mods))
+}
+
+/// A character key held with `mods`, as the variant that fits: [`Key::Ctrl`] for Ctrl and a
+/// letter, [`Key::Alt`] for Alt (and Shift, as the letter typed), [`Key::Chord`] otherwise.
+fn chord(c: char, mods: Mods) -> Option<Key> {
+    if c.is_control() {
+        return None;
+    }
+    let upper = c.to_uppercase().next().unwrap_or(c);
+    Some(match mods {
+        Mods::NONE => Key::Char(c),
+        Mods::SHIFT => Key::Char(upper),
+        Mods::CTRL if c.is_ascii_alphabetic() => Key::Ctrl(c.to_ascii_lowercase()),
+        Mods::ALT => Key::Alt(c),
+        m if m == Mods::ALT | Mods::SHIFT => Key::Alt(upper),
+        m => Key::Chord(m, c.to_lowercase().next().unwrap_or(c)),
+    })
 }
 
 /// What a terminal sends around pasted text, after `ESC [`, once bracketed paste is on.
@@ -678,6 +749,46 @@ mod tests {
         for (bytes, want) in cases {
             assert_eq!(keys(bytes), *want, "{bytes:?}");
         }
+    }
+
+    #[test]
+    fn reads_keys_as_the_kitty_keyboard_protocol_sends_them() {
+        let k = Event::Key;
+        assert_eq!(
+            keys(b"\x1b[105;5u\x1b[109;5u\x1b[91;5u\x1b[27u\x1b[97;6u\x1b[120;7u\x1b[49;5u\x1b[99;5u"),
+            [
+                // distinguished from Tab, Enter and Esc
+                k(Key::Ctrl('i')),
+                k(Key::Ctrl('m')),
+                k(Key::Chord(Mods::CTRL, '[')),
+                k(Key::Esc),
+                k(Key::Chord(Mods::CTRL | Mods::SHIFT, 'a')),
+                k(Key::Chord(Mods::CTRL | Mods::ALT, 'x')),
+                k(Key::Chord(Mods::CTRL, '1')),
+                k(Key::Ctrl('c')),
+            ]
+        );
+        assert_eq!(
+            keys(b"\x1b[13;2u\x1b[9;2u\x1b[127;5u\x1b[120;3u\x1b[120;4u\x1b[57414u\x1b[57399u\x1b[57376;5u\x1b[P"),
+            [
+                k(Key::Mod(Mods::SHIFT, NamedKey::Enter)),
+                k(Key::BackTab),
+                k(Key::Mod(Mods::CTRL, NamedKey::Backspace)),
+                k(Key::Alt('x')),
+                k(Key::Alt('X')),
+                k(Key::Enter),
+                k(Key::Char('0')),
+                k(Key::Mod(Mods::CTRL, NamedKey::F(13))),
+                k(Key::F(1)),
+            ]
+        );
+        // Caps Lock and Num Lock are left out, and anything after a `:` is ignored
+        assert_eq!(
+            keys(b"\x1b[97;69u\x1b[97:65;5:1u"),
+            [k(Key::Ctrl('a')), k(Key::Ctrl('a'))]
+        );
+        // Super, Insert, a lone modifier press and a query response are all ignored
+        assert_eq!(keys(b"\x1b[97;9u\x1b[2~\x1b[57441u\x1b[?1u"), []);
     }
 
     #[test]

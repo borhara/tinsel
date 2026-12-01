@@ -1135,13 +1135,13 @@ A heart beating twice, then resting.
 Braille,
 ```
 
-A dot running round a braille cell: the spinner most terminal tools use.
+A dot running round a braille cell.
 
 ```rust
 Line,
 ```
 
-`- \ | /`, the oldest spinner there is.
+`- \ | /`, a line turning.
 
 ```rust
 Bounce,
@@ -1301,10 +1301,9 @@ pub const CLASSIC: &'static [Spinner] = &[
     ]
 ```
 
-The classic spinners terminal tools have always used (`Braille`,
-`Line`, `Bar` and the rest), drawn in tinsel's
-colours, after tinsel's own in `ALL` and `Glitter`
-and `Heartbeat`.
+The classic spinners (`Braille`, `Line`,
+`Bar` and the rest), drawn in tinsel's colours, after tinsel's own in
+`ALL` and `Glitter` and `Heartbeat`.
 
 ```rust
 pub const fn custom(frames: &'static [&'static str], fps: u16) -> Spinner
@@ -4337,8 +4336,8 @@ pub struct FilePicker
 ```
 
 A folder's folders and files to move through and pick a file from: folders first, each
-file's size beside it, typing to narrow them down the way a file picker does. It reads
-the folder when it opens one, not as it's drawn, so drawing it costs nothing.
+file's size beside it, typing to narrow them down. It reads the folder when it opens one,
+not as it's drawn, so drawing it costs nothing.
 
 ↑↓ (and Page Up/Down, Home, End, Tab) move, Enter or → opens a folder, Enter picks a file,
 ← or Backspace goes up to the folder above, letters narrow the list and Esc clears them.
@@ -5265,6 +5264,10 @@ others:
 - Any other key held with Shift, Alt or Ctrl is `Key::Mod`, the modifiers and the key:
   Ctrl-← is `Key::Mod(Mods::CTRL, NamedKey::Left)`, Shift-Alt-↑ is
   `Key::Mod(Mods::SHIFT | Mods::ALT, NamedKey::Up)`. Shift-Tab stays `Key::BackTab`.
+- A character held with modifiers that have no variant of their own, Ctrl-Shift-a,
+  Ctrl-Alt-x or Ctrl-1, is `Key::Chord`. Only terminals that speak the kitty keyboard
+  protocol (kitty, Ghostty, WezTerm, foot, iTerm2, Alacritty) send these, and in those an
+  app also hears Ctrl-I, Ctrl-M and Ctrl-[ as themselves rather than Tab, Enter and Esc.
 
 `Key::mods` and `Key::unmodified` take a key apart, for an app that treats Ctrl-→
 like → or wants to know whether Shift was down whatever the key.
@@ -5393,6 +5396,14 @@ Mod(Mods, NamedKey),
 ```
 
 A key that isn't a character, held with modifiers (never `Mods::NONE`).
+
+```rust
+Chord(Mods, char),
+```
+
+A character held with modifiers that `Key::Ctrl` and `Key::Alt` don't cover:
+Ctrl-Shift-a is `Chord(Mods::CTRL | Mods::SHIFT, 'a')`, a letter always lowercase.
+Only some terminals can send these (see `Key`).
 
 **Methods**
 
@@ -7553,8 +7564,7 @@ pub fn run_inline<A: App>(mut app: A, rows: usize) -> io::Result<A>
 
 Run an app in `rows` rows below the prompt, rather than on a screen of its own, until it
 quits, then hand it back. What it last drew stays where it was, in the terminal's
-scrollback with everything before it, and the prompt comes back below: for a picker, a
-progress view or a small dashboard that belongs among the commands around it.
+scrollback with everything before it, and the prompt comes back below.
 
 It's as `run` in every other way, with two differences: there's no mouse, as a mouse
 reports rows counted from the top of the screen and an inline app doesn't know which row
@@ -8546,7 +8556,7 @@ pub fn intro(title: &str)
 ```
 
 Open a run of questions with a title: from here to `outro`, a thin line runs down the
-side of them, joining each answer to the next, as a setup wizard draws itself.
+side of them, joining each answer to the next.
 
 ```rust
 use tinsel::prompt;

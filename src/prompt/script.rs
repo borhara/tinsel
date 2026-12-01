@@ -45,7 +45,7 @@ impl From<crate::app::Key> for Key {
             K::Alt('b') | K::Mod(_, NamedKey::Left) => Key::WordLeft,
             K::Alt('f') | K::Mod(_, NamedKey::Right) => Key::WordRight,
             K::Mod(_, NamedKey::Backspace) => Key::Ctrl('w'),
-            K::BackTab | K::F(_) | K::Alt(_) | K::Mod(..) => Key::Other,
+            K::BackTab | K::F(_) | K::Alt(_) | K::Mod(..) | K::Chord(..) => Key::Other,
         }
     }
 }

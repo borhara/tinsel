@@ -902,21 +902,21 @@ impl Drop for Only {
     }
 }
 
-// the window title is saved on entering (22t) and put back on leaving (23t)
-// and pastes arrive bracketed (2004), so they can be told apart from typing,
-// and the terminal reports focus coming and going (1004); with the mouse on, presses,
-// releases and drags (1000, 1002) come in SGR form (1006)
-const ENTER: &str = "\x1b[22;0t\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[2J\x1b[?1004h";
-const LEAVE: &str = "\x1b[0m\x1b]112\x07\x1b]111\x07\x1b[0 q\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l\x1b[23;0t\x1b[?1004l";
+// On entering: save the window title (22t, restored with 23t), turn on bracketed paste
+// (2004) so pastes aren't mistaken for typing, and focus reports (1004). With the mouse
+// on: presses, releases and drags (1000, 1002) in SGR form (1006). Terminals with the
+// kitty keyboard protocol report Ctrl-I and Tab as different keys (>1u, undone with <u).
+const ENTER: &str = "\x1b[22;0t\x1b[?1049h\x1b[>1u\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[2J\x1b[?1004h";
+const LEAVE: &str = "\x1b[0m\x1b]112\x07\x1b]111\x07\x1b[0 q\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[<u\x1b[?1049l\x1b[23;0t\x1b[?1004l";
 const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
 /// [`ENTER`] for an app below the prompt: no screen of its own, and nothing cleared.
-const ENTER_INLINE: &str = "\x1b[22;0t\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[?1004h";
+const ENTER_INLINE: &str = "\x1b[22;0t\x1b[>1u\x1b[?25l\x1b[?7l\x1b[?2004h\x1b[?1004h";
 /// [`LEAVE`] for an app below the prompt, once the cursor is below what it drew.
-const LEAVE_INLINE: &str = "\x1b[0m\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[23;0t\x1b[?1004l";
+const LEAVE_INLINE: &str = "\x1b[0m\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[<u\x1b[23;0t\x1b[?1004l";
 /// What an app below the prompt leaves when it's killed: its rows cleared, the cursor where
 /// they began. Fixed, as it's written from a signal handler.
 const LEAVE_INLINE_KILLED: &str =
-    "\x1b[0m\x1b8\x1b[J\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[23;0t\x1b[?1004l";
+    "\x1b[0m\x1b8\x1b[J\x1b]112\x07\x1b[0 q\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[<u\x1b[23;0t\x1b[?1004l";
 
 /// The alternate screen, raw keys and a hidden cursor, for as long as it lives.
 struct Session {
