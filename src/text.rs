@@ -206,12 +206,23 @@ fn wide_ambiguous(c: char) -> bool {
 
 /// Columns the text takes up on screen, ignoring escape codes.
 pub fn width(s: &str) -> usize {
-    tokens(s)
-        .map(|t| match t {
-            Token::Text(_, w) => w,
-            Token::Escape(_) => 0,
-        })
-        .sum()
+    let bytes = s.as_bytes();
+    let (mut at, mut cols) = (0, 0);
+    while at < bytes.len() {
+        let b = bytes[at];
+        if b == 0x1b {
+            at += escape_len(&s[at..]);
+        } else if b < 0x80 && bytes.get(at + 1).is_none_or(|next| *next < 0x80) {
+            // an ASCII byte followed by ASCII is its own cluster, so no further checks are needed
+            cols += usize::from(b == b'\t' || (0x20..0x7f).contains(&b));
+            at += 1;
+        } else {
+            let (len, w) = cluster(&s[at..]);
+            at += len;
+            cols += w;
+        }
+    }
+    cols
 }
 
 /// Pad on the right to `cols` visible columns. Styled text is fine.
@@ -466,6 +477,16 @@ mod tests {
         assert_eq!(expand_tabs("ab\tc"), "ab      c");
         assert_eq!(expand_tabs("日\t\x1b[1mx\tz"), "日      \x1b[1mx       z");
         assert_eq!(expand_tabs("a\nb\tc"), "a\nb       c");
+    }
+
+    #[test]
+    fn width_counts_ascii_quickly_and_the_rest_by_cluster() {
+        assert_eq!(width("a\tb\x07c\x7f"), 4);
+        assert_eq!(width("\x1b[31mred\x1b[39m \x1b]8;;u\x07link\x1b]8;;\x07"), 8);
+        // an ASCII letter plus a combining mark is one cluster, and so is a keycap
+        assert_eq!(width("e\u{301}x"), 2);
+        assert_eq!(width("1\u{FE0F}\u{20E3}"), 2);
+        assert_eq!(width("日本 ok"), 7);
     }
 
     #[test]
