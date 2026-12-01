@@ -100,6 +100,13 @@ fn stream_slot(stream: Target) -> &'static AtomicU8 {
 /// whether stdout (or the [`Target`]) is a terminal, `TERM`, `CLICOLOR` and
 /// `COLORTERM`, unless [`set_color_mode`] has chosen one.
 pub fn color_mode() -> ColorMode {
+    // a scoped mode applies to both streams, so we don't need to know which one is in use
+    if let Some(mode) = SCOPED_MODE.get() {
+        return mode;
+    }
+    if let Some(mode) = mode_from(CHOSEN.load(Ordering::Relaxed)) {
+        return mode;
+    }
     color_mode_for(crate::output::target())
 }
 
@@ -693,8 +700,9 @@ pub(crate) fn push_number(out: &mut String, n: impl Into<usize>) {
             break;
         }
     }
-    // only ASCII digits
-    out.push_str(std::str::from_utf8(&digits[i..]).unwrap_or_default());
+    for &d in &digits[i..] {
+        out.push(char::from(d));
+    }
 }
 
 /// `s` in `rgb`, added to `out`, as [`paint`] makes it.
