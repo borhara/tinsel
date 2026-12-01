@@ -675,6 +675,18 @@ mod win {
         unsafe { SetConsoleCtrlHandler(Some(on_ctrl), i32::from(on)) != 0 }
     }
 
+    /// Ctrl-C and Ctrl-Break taken and dropped, so this process lives through them.
+    unsafe extern "system" fn swallow(kind: u32) -> i32 {
+        i32::from(kind <= CTRL_BREAK_EVENT)
+    }
+
+    /// Start or stop living through Ctrl-C. Unlike ignoring it, which commands started
+    /// meanwhile inherit, a handler isn't passed on, so they can still be stopped with it.
+    pub(super) fn pass_ctrl_c(on: bool) -> bool {
+        // SAFETY: swallow has the signature the console calls handlers with.
+        unsafe { SetConsoleCtrlHandler(Some(swallow), i32::from(on)) != 0 }
+    }
+
     /// Type `text` into the console's input, as key presses. Escape sequences are left out:
     /// the shell reads keys, not sequences, and would take their Esc as a press of Esc.
     pub(super) fn push_back(text: &str) {
@@ -752,6 +764,12 @@ pub(crate) fn push_back_input(bytes: &[u8]) {
 pub(crate) fn push_back_input(_: &[u8]) {}
 
 // MARK: - Ctrl-C
+
+/// Start or stop living through Ctrl-C, for an app that's handed the console to a command.
+#[cfg(windows)]
+pub(crate) fn pass_ctrl_c(on: bool) -> bool {
+    win::pass_ctrl_c(on)
+}
 
 /// What Ctrl-C does while tinsel draws something live: a spinner, progress bar, steps, a
 /// [`Region`](crate::Region) or the help pager. Set with [`set_ctrl_c`].

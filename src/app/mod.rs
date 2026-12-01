@@ -1272,7 +1272,26 @@ mod interrupt {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+mod interrupt {
+    pub(super) struct Pass(bool);
+
+    impl Pass {
+        pub(super) fn new() -> Pass {
+            Pass(crate::term::pass_ctrl_c(true))
+        }
+    }
+
+    impl Drop for Pass {
+        fn drop(&mut self) {
+            if self.0 {
+                crate::term::pass_ctrl_c(false);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 mod interrupt {
     pub(super) struct Pass;
 
