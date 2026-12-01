@@ -474,6 +474,34 @@ impl Pen {
         })
     }
 
+    /// `style` with this pen's colours and bold put on, as the escape opening a painted
+    /// string does.
+    fn open(self, mut style: Style) -> Style {
+        if self.0.fg != Ink::Default {
+            style.fg = self.0.fg;
+        }
+        if self.0.bg != Ink::Default {
+            style.bg = self.0.bg;
+        }
+        style.attrs |= self.0.attrs;
+        style
+    }
+
+    /// `style` with what this pen put on taken off, as the escape closing a painted string
+    /// does: the colours back to the terminal's, and bold off with dim.
+    fn close(self, mut style: Style) -> Style {
+        if self.0.fg != Ink::Default {
+            style.fg = Ink::Default;
+        }
+        if self.0.bg != Ink::Default {
+            style.bg = Ink::Default;
+        }
+        if self.0.attrs & BOLD != 0 {
+            style.attrs &= !(BOLD | DIM);
+        }
+        style
+    }
+
     pub(crate) fn bold(self) -> Pen {
         if crate::style::color_mode() == crate::style::ColorMode::None {
             return self;
@@ -483,6 +511,14 @@ impl Pen {
             ..self.0
         })
     }
+}
+
+/// What [`Frame::write_in`] did: how many columns it took, whether all the text fit, and the
+/// style its escapes left it in.
+struct Written {
+    cols: usize,
+    whole: bool,
+    style: Style,
 }
 
 /// Pieces of a line, each in a [`Pen`] of its own, to build as a [`Line`](crate::Line) is
@@ -503,8 +539,29 @@ impl<'a> Spans<'a> {
         let text = text.into();
         self.width += crate::text::width(&text);
         match self.pieces.last_mut() {
-            Some((last, piece)) if *last == pen => piece.to_mut().push_str(&text),
+            // don't merge pieces containing escapes: joined, they could parse differently
+            Some((last, piece)) if *last == pen && !piece.contains('\x1b') && !text.contains('\x1b') => {
+                piece.to_mut().push_str(&text)
+            }
             _ => self.pieces.push((pen, text)),
+        }
+        self
+    }
+
+    /// Without the whitespace it ends in, as `str::trim_end` would take it off the string of
+    /// painted pieces: up to the first piece that ends in an escape, which is any in a pen.
+    pub(crate) fn trim_end(mut self) -> Self {
+        while let Some((pen, piece)) = self.pieces.last_mut() {
+            if *pen != Pen::PLAIN {
+                break;
+            }
+            let kept = piece.trim_end().len();
+            self.width -= crate::text::width(&piece[kept..]);
+            if kept > 0 {
+                piece.to_mut().truncate(kept);
+                break;
+            }
+            self.pieces.pop();
         }
         self
     }
@@ -932,19 +989,27 @@ impl Frame {
     /// [`print`](Frame::print) for [`Spans`]: each piece in its own pen, without escape codes
     /// to write and read back.
     pub(crate) fn print_spans(&mut self, area: Rect, row: usize, spans: &Spans<'_>) -> usize {
+        self.print_spans_from(area, row, spans, 0)
+    }
+
+    /// [`print_from`](Frame::print_from) for [`Spans`].
+    pub(crate) fn print_spans_from(&mut self, area: Rect, row: usize, spans: &Spans<'_>, mut skip: usize) -> usize {
         let area = area.intersect(self.area());
         if row >= area.height {
             return 0;
         }
         let (y, end) = (area.y + row, area.x + area.width);
         let mut x = area.x;
+        // behave like one concatenated string: a style left open by one piece carries on
+        let mut style = Style::default();
         for (pen, text) in &spans.pieces {
-            let (cols, whole) = self.write_in(x, y, end, text, 0, pen.0);
-            x += cols;
-            // as one string would, it stops at the first character that doesn't fit
-            if !whole {
+            let written = self.write_in(x, y, end, text, &mut skip, pen.open(style));
+            x += written.cols;
+            // stop at the first character that doesn't fit
+            if !written.whole {
                 break;
             }
+            style = pen.close(written.style);
         }
         x - area.x
     }
@@ -955,8 +1020,8 @@ impl Frame {
         if row >= area.height {
             return 0;
         }
-        self.write_in(area.x, area.y + row, area.x + area.width, text, 0, pen.0)
-            .0
+        self.write_in(area.x, area.y + row, area.x + area.width, text, &mut 0, pen.0)
+            .cols
     }
 
     /// Write each line of a block into `area`, one per row, from the top.
@@ -1322,12 +1387,12 @@ impl Frame {
     /// Write `text` from column `x` of row `y`, stopping before column `end`, leaving off
     /// its first `skip` columns.
     fn write(&mut self, x: usize, y: usize, end: usize, text: &str, skip: usize) -> usize {
-        self.write_in(x, y, end, text, skip, Style::default()).0
+        self.write_in(x, y, end, text, &mut { skip }, Style::default()).cols
     }
 
     /// [`write`](Frame::write), starting in `style` rather than none, as if the text had been
-    /// painted with it. Also says whether all of the text fit.
-    fn write_in(&mut self, x: usize, y: usize, end: usize, text: &str, mut skip: usize, style: Style) -> (usize, bool) {
+    /// painted with it, and taking what it skips off `skip`.
+    fn write_in(&mut self, x: usize, y: usize, end: usize, text: &str, skip: &mut usize, style: Style) -> Written {
         let row = y * self.width;
         let mut col = x;
         let mut style = style;
@@ -1400,14 +1465,14 @@ impl Frame {
                 continue;
             }
             last = None;
-            if skip > 0 {
+            if *skip > 0 {
                 // half of a wide character scrolled off: the half still showing is a space
-                if w > skip && col < end {
+                if w > *skip && col < end {
                     let style = self.over(row + col, style);
                     self.put(row, col, Cell::new(' ', style));
                     col += 1;
                 }
-                skip = skip.saturating_sub(w);
+                *skip = skip.saturating_sub(w);
                 continue;
             }
             if col + w > end {
@@ -1422,7 +1487,11 @@ impl Frame {
             last = Some(row + col);
             col += w;
         }
-        (col - x, whole)
+        Written {
+            cols: col - x,
+            whole,
+            style,
+        }
     }
 
     /// Text with no background of its own shows whatever's behind it, such as a tint.

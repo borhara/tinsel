@@ -1,11 +1,12 @@
 //! A table you can move through: a cursor row, scrolling both ways, the header kept in view.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 
 use super::widgets::{centered, scrollbar};
-use super::{Event, Frame, Keymap, Rect, Widget};
+use super::{Event, Frame, Keymap, Pen, Rect, Spans, Widget};
 use crate::Spinner;
-use crate::style::palette::{BERRY, MUTED, RED, ROSE, TRACK};
+use crate::style::palette::{BERRY, BLUSH, MUTED, RED, ROSE, TEXT, TRACK};
 use crate::style::{ColorMode, Rgb, bold, color_mode, mix, paint, sample};
 use crate::table::{Align, Table};
 use crate::text;
@@ -398,6 +399,82 @@ impl<'a> Grid<'a> {
         table
     }
 
+    /// The header, its rule and the `shown` rows, as [`table`](Grid::table) lays them out,
+    /// less the two-column margin each line starts with, which the gutter replaces. A cell
+    /// on one line, as nearly all are, is drawn straight from its text; for one that spans
+    /// several lines or has tabs to expand, the table lays them all out.
+    fn lines<'s>(
+        &'s self,
+        headers: &[String],
+        widths: &[usize],
+        fill: Option<(usize, usize)>,
+        shown: &[usize],
+    ) -> Vec<Spans<'s>> {
+        let awkward = |cell: &String| cell.contains(['\n', '\r', '\t']);
+        let cells = || shown.iter().flat_map(|&r| &self.rows[r]);
+        if headers.iter().any(awkward) || cells().any(awkward) {
+            let lines = self
+                .table(headers, widths, fill, shown.iter().copied())
+                .lines()
+                .into_lines();
+            return lines
+                .into_iter()
+                .map(|l| Spans::new().raw(l.chars().skip(2).collect::<String>()))
+                .collect();
+        }
+        let cols = widths.len();
+        let aligns: Vec<Align> = (0..cols).map(|c| self.column_align(c)).collect();
+        // the table's width limits: the last one set for each column, with the fill column's
+        // applied last
+        let limit = |c: usize| {
+            let set = self.limits.iter().chain(&fill).rev().find(|l| l.0 == c);
+            set.map(|l| l.1.max(1))
+        };
+        let limits: Vec<Option<usize>> = (0..cols).map(limit).collect();
+        // a cell too wide for its limit loses its styling and gets truncated with "…"
+        fn fit(limit: Option<usize>, cell: &str) -> Cow<'_, str> {
+            match limit {
+                Some(cols) if text::width(cell) > cols => text::truncate(&text::strip_ansi(cell), cols).into(),
+                _ => cell.into(),
+            }
+        }
+        // pad the header to the column's full width so the column keeps that width
+        let header: Vec<Cow<'s, str>> = (0..cols)
+            .map(|c| {
+                let h = headers.get(c).map_or("", String::as_str);
+                let padded = match aligns[c] {
+                    Align::Left => text::pad(h, widths[c]),
+                    Align::Right => text::pad_left(h, widths[c]),
+                };
+                Cow::Owned(fit(limits[c], &padded).into_owned())
+            })
+            .collect();
+        let rows: Vec<Vec<Cow<'s, str>>> = shown
+            .iter()
+            .map(|&r| {
+                (0..cols)
+                    .map(|c| fit(limits[c], self.rows[r].get(c).map_or("", String::as_str)))
+                    .collect()
+            })
+            .collect();
+        let laid: Vec<usize> = (0..cols)
+            .map(|c| {
+                let all = rows.iter().map(|r| &r[c]).chain([&header[c]]);
+                all.map(|cell| text::width(cell)).max().unwrap_or(0).max(1)
+            })
+            .collect();
+        let line =
+            |cells: &[Cow<'s, str>], pen: Pen, body: bool| row_line(cells, pen, body && !self.blank, &aligns, &laid);
+        let inner = laid.iter().sum::<usize>() + 3 * cols.saturating_sub(1);
+        let mut out = vec![
+            line(&header, Pen::fg(BLUSH).bold(), false),
+            Spans::new().paint(mix(BLUSH, TRACK, 0.55), "┈".repeat(inner)),
+        ];
+        let text = Pen::fg(TEXT);
+        out.extend(rows.iter().map(|r| line(r, text, true)));
+        out
+    }
+
     /// Which way `column` lines up: as asked, or right for a column of numbers, as
     /// [`Table`] decides it.
     fn column_align(&self, column: usize) -> Align {
@@ -441,6 +518,32 @@ impl<'a> Grid<'a> {
             })
             .collect()
     }
+}
+
+/// One row of a grid's table: its cells padded to `widths`, lined up as `aligns` says, three
+/// spaces apart, without the blanks it ends in. Plain cells are drawn in `pen`, styled ones
+/// in their own colours, and with `dots` an empty one is a quiet dot, so it reads as empty,
+/// not missing.
+fn row_line<'a>(cells: &[Cow<'a, str>], pen: Pen, dots: bool, aligns: &[Align], widths: &[usize]) -> Spans<'a> {
+    let mut line = Spans::new();
+    for (c, cell) in cells.iter().enumerate() {
+        if c > 0 {
+            line = line.raw("   ");
+        }
+        let (pen, cell) = if cell.contains('\x1b') {
+            (Pen::PLAIN, cell.clone())
+        } else if dots && cell.is_empty() {
+            (Pen::fg(MUTED), "·".into())
+        } else {
+            (pen, cell.clone())
+        };
+        let gap = " ".repeat(widths[c].saturating_sub(text::width(&cell)));
+        line = match aligns[c] {
+            Align::Left => line.push(pen, cell).raw(gap),
+            Align::Right => line.raw(gap).push(pen, cell),
+        };
+    }
+    line.trim_end()
 }
 
 /// How wide `cell` shows, without copying it when there's no styling to strip.
@@ -565,16 +668,12 @@ impl Grid<'_> {
                 .collect(),
             _ => Vec::new(),
         };
-        let lines = self
-            .table(headers, widths, fill, shown.iter().copied())
-            .lines()
-            .into_lines();
-        // every line starts with the table's two-column margin, which the gutter replaces
-        let line = |i: usize| lines.get(i).map(|l| l.chars().skip(2).collect::<String>());
+        let lines = self.lines(headers, widths, fill, &shown);
+        let line = |i: usize| lines.get(i).cloned().unwrap_or_default();
 
         // the header and the rule under it
         for row in 0..2 {
-            frame.print_from(content, row, &line(row).unwrap_or_default(), skip);
+            frame.print_spans_from(content, row, &line(row), skip);
         }
         // where there's more to either side, an arrow at that end of the rule says so
         if area.height > 1 && content.width > 0 {
@@ -622,8 +721,8 @@ impl Grid<'_> {
                     }
                     // the table's lines are the header, its rule, then the shown rows in order
                     let at = shown.iter().position(|&r| r == i).unwrap_or(usize::MAX);
-                    let l = line(at.saturating_add(2)).unwrap_or_default();
-                    frame.print_from(Rect { y, ..content }, 0, &l, skip);
+                    let l = line(at.saturating_add(2));
+                    frame.print_spans_from(Rect { y, ..content }, 0, &l, skip);
                 }
                 if overflow {
                     let bar = Rect::new(area.x + area.width - 1, body.y, 1, body.height);
