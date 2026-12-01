@@ -690,6 +690,17 @@ pub(crate) fn push_sgr(out: &mut String, rgb: Rgb, layer: u8) {
 /// Add a number in decimal, without the machinery of `write!`.
 pub(crate) fn push_number(out: &mut String, n: impl Into<usize>) {
     let mut n: usize = n.into();
+    // nearly every number we send is a colour component or SGR code under 256
+    if let Ok(n) = u8::try_from(n) {
+        if n >= 100 {
+            out.push(char::from(b'0' + n / 100));
+        }
+        if n >= 10 {
+            out.push(char::from(b'0' + n / 10 % 10));
+        }
+        out.push(char::from(b'0' + n % 10));
+        return;
+    }
     let mut digits = [0u8; 20];
     let mut i = digits.len();
     loop {
