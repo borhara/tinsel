@@ -62,6 +62,20 @@ enum Ink {
 }
 
 impl Ink {
+    /// The ink [`paint`](crate::paint) would give `rgb` in the colour mode in use.
+    fn of(rgb: Rgb) -> Ink {
+        use crate::style::{ColorMode, ansi16, ansi256, color_mode, shown};
+        match color_mode() {
+            ColorMode::None => Ink::Default,
+            ColorMode::TrueColor => {
+                let Rgb(r, g, b) = shown(rgb);
+                Ink::Rgb(r, g, b)
+            }
+            ColorMode::Ansi16 => Ink::Indexed(ansi16(shown(rgb))),
+            _ => Ink::Indexed(ansi256(shown(rgb))),
+        }
+    }
+
     /// The SGR parameters that set this ink, `layer` 38 for the text and 48 behind it.
     fn push_sgr(self, layer: u8, out: &mut String) {
         match self {
@@ -427,6 +441,93 @@ impl CursorShape {
             CursorShape::Underline => 4,
             CursorShape::Bar => 6,
         }
+    }
+}
+
+/// A style to draw with straight into a frame's cells, worked out once for the colour mode,
+/// theme and accent in use: what [`paint`](crate::paint), [`paint_on`](crate::paint_on) and
+/// [`bold`](crate::bold) would make, without escape codes for the frame to read back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Pen(Style);
+
+impl Pen {
+    /// No style: text as given, keeping any escape codes it contains.
+    pub(crate) const PLAIN: Pen = Pen(Style {
+        fg: Ink::Default,
+        bg: Ink::Default,
+        attrs: 0,
+    });
+
+    /// Text in `rgb`.
+    pub(crate) fn fg(rgb: Rgb) -> Pen {
+        Pen(Style {
+            fg: Ink::of(rgb),
+            ..Style::default()
+        })
+    }
+
+    /// This, on a background of `rgb`.
+    pub(crate) fn on(self, rgb: Rgb) -> Pen {
+        Pen(Style {
+            bg: Ink::of(rgb),
+            ..self.0
+        })
+    }
+
+    pub(crate) fn bold(self) -> Pen {
+        if crate::style::color_mode() == crate::style::ColorMode::None {
+            return self;
+        }
+        Pen(Style {
+            attrs: self.0.attrs | BOLD,
+            ..self.0
+        })
+    }
+}
+
+/// Pieces of a line, each in a [`Pen`] of its own, to build as a [`Line`](crate::Line) is
+/// built and draw with [`Frame::print_spans`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Spans<'a> {
+    pieces: Vec<(Pen, std::borrow::Cow<'a, str>)>,
+    width: usize,
+}
+
+impl<'a> Spans<'a> {
+    pub(crate) fn new() -> Self {
+        Spans::default()
+    }
+
+    /// Add text in a pen, as part of the last piece when that's in the same one.
+    pub(crate) fn push(mut self, pen: Pen, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+        let text = text.into();
+        self.width += crate::text::width(&text);
+        match self.pieces.last_mut() {
+            Some((last, piece)) if *last == pen => piece.to_mut().push_str(&text),
+            _ => self.pieces.push((pen, text)),
+        }
+        self
+    }
+
+    /// Add text in `rgb`, as [`Line::push`](crate::Line::push) does.
+    pub(crate) fn paint(self, rgb: Rgb, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+        self.push(Pen::fg(rgb), text)
+    }
+
+    /// Add text that brings its own style, if any.
+    pub(crate) fn raw(self, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+        self.push(Pen::PLAIN, text)
+    }
+
+    pub(crate) fn append(mut self, other: Spans<'a>) -> Self {
+        for (pen, text) in other.pieces {
+            self = self.push(pen, text);
+        }
+        self
+    }
+
+    pub(crate) fn width(&self) -> usize {
+        self.width
     }
 }
 
@@ -828,6 +929,36 @@ impl Frame {
         self.print(at, row, text)
     }
 
+    /// [`print`](Frame::print) for [`Spans`]: each piece in its own pen, without escape codes
+    /// to write and read back.
+    pub(crate) fn print_spans(&mut self, area: Rect, row: usize, spans: &Spans<'_>) -> usize {
+        let area = area.intersect(self.area());
+        if row >= area.height {
+            return 0;
+        }
+        let (y, end) = (area.y + row, area.x + area.width);
+        let mut x = area.x;
+        for (pen, text) in &spans.pieces {
+            let (cols, whole) = self.write_in(x, y, end, text, 0, pen.0);
+            x += cols;
+            // as one string would, it stops at the first character that doesn't fit
+            if !whole {
+                break;
+            }
+        }
+        x - area.x
+    }
+
+    /// [`print`](Frame::print) of `text` painted with `pen`.
+    pub(crate) fn print_in(&mut self, area: Rect, row: usize, text: &str, pen: Pen) -> usize {
+        let area = area.intersect(self.area());
+        if row >= area.height {
+            return 0;
+        }
+        self.write_in(area.x, area.y + row, area.x + area.width, text, 0, pen.0)
+            .0
+    }
+
     /// Write each line of a block into `area`, one per row, from the top.
     pub fn lines(&mut self, area: Rect, block: &Block) {
         for (row, line) in block.lines().iter().take(area.height).enumerate() {
@@ -1190,10 +1321,17 @@ impl Frame {
 
     /// Write `text` from column `x` of row `y`, stopping before column `end`, leaving off
     /// its first `skip` columns.
-    fn write(&mut self, x: usize, y: usize, end: usize, text: &str, mut skip: usize) -> usize {
+    fn write(&mut self, x: usize, y: usize, end: usize, text: &str, skip: usize) -> usize {
+        self.write_in(x, y, end, text, skip, Style::default()).0
+    }
+
+    /// [`write`](Frame::write), starting in `style` rather than none, as if the text had been
+    /// painted with it. Also says whether all of the text fit.
+    fn write_in(&mut self, x: usize, y: usize, end: usize, text: &str, mut skip: usize, style: Style) -> (usize, bool) {
         let row = y * self.width;
         let mut col = x;
-        let mut style = Style::default();
+        let mut style = style;
+        let mut whole = true;
         let bytes = text.as_bytes();
         let mut i = 0;
         // the cell the last character went in, for marks that follow it
@@ -1273,6 +1411,7 @@ impl Frame {
                 continue;
             }
             if col + w > end {
+                whole = false;
                 break;
             }
             let style = self.over(row + col, style);
@@ -1283,7 +1422,7 @@ impl Frame {
             last = Some(row + col);
             col += w;
         }
-        col - x
+        (col - x, whole)
     }
 
     /// Text with no background of its own shows whatever's behind it, such as a tint.

@@ -128,6 +128,7 @@ pub use clock::{Stopwatch, Timer};
 pub use field::{Edit, History, TextInput};
 pub use files::FilePicker;
 pub use frame::{CursorShape, Frame, TerminalCursor};
+pub(crate) use frame::{Pen, Spans};
 pub use grid::{Grid, GridState};
 pub use input::{Key, Mods, Mouse, MouseKind, NamedKey};
 pub use job::Job;

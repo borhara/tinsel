@@ -2,11 +2,11 @@
 //! as the rest of tinsel. Anything tinsel already draws ([`Block`], [`Table`], [`Card`], …)
 //! can go straight into a panel too.
 
-use super::{Frame, Rect};
+use super::{Frame, Pen, Rect, Spans};
 use crate::block::Block;
 use crate::layout::Code;
 use crate::style::palette::{BERRY, BLUSH, LINE, MUTED, PETAL, ROSE, SHINE, SOFT, TEXT, TRACK};
-use crate::style::{Line, RAMP, Rgb, bold, gradient, mix, paint, paint_on, sample};
+use crate::style::{Line, RAMP, Rgb, bold, gradient, mix, paint, sample};
 use crate::table::Table;
 use crate::text;
 use crate::tree::Tree;
@@ -580,54 +580,57 @@ impl Widget for Panel<'_> {
             mix(ROSE, PETAL, (-(d * d) / 30.0).exp())
         };
 
+        // border pens; when it's not animating one pen covers it all, computed once
+        let quiet = Pen::fg(LINE);
+        let pen = |i: usize| if self.focused { Pen::fg(color(i)) } else { quiet };
+
         // the title and footer sit on the border, so it's built a cell at a time around them
-        let mut title = Line::new().push(LINE, " ");
+        let mut title = Spans::new().push(quiet, " ");
         if self.focused {
             let b = (crate::widgets::turn(t, 2.6).sin() + 1.0) / 2.0;
-            title = title.push(sample(&[BERRY, ROSE, SHINE], b * b), "✦ ");
+            title = title.paint(sample(&[BERRY, ROSE, SHINE], b * b), "✦ ");
         }
         let pill = if self.count.is_empty() {
-            String::new()
+            Spans::new()
         } else if crate::style::color_mode() == crate::style::ColorMode::None {
-            format!(" {}", self.count)
+            Spans::new().raw(format!(" {}", self.count))
         } else {
             let (fg, bg) = if self.focused {
                 (PETAL, mix(TRACK, ROSE, 0.35))
             } else {
                 (SOFT, mix(TRACK, LINE, 0.4))
             };
-            format!(" {}", paint_on(fg, bg, &format!(" {} ", self.count)))
+            Spans::new()
+                .raw(" ")
+                .push(Pen::fg(fg).on(bg), format!(" {} ", self.count))
         };
-        let pill_w = text::width(&pill);
+        let pill_w = pill.width();
         let room = w.saturating_sub(6 + title.width());
         // short of room, the count goes before any of the title does, and with no room at
         // all the title goes too
         let (name, pill) = if text::width(&self.title) + pill_w <= room {
             (self.title.clone(), pill)
         } else if w >= 5 + title.width() {
-            (clip(&self.title, room.max(1)), String::new())
+            (clip(&self.title, room.max(1)), Spans::new())
         } else {
-            (String::new(), String::new())
+            (String::new(), Spans::new())
         };
         // a title with colours of its own is drawn as it comes
         let styled = self.title.contains('\x1b');
         let title = if name.is_empty() {
-            Line::new()
-        } else if self.focused {
-            let name = if styled {
-                bold(&name)
-            } else {
-                bold(&paint(PETAL, &name))
-            };
-            title.raw(&name).raw(&pill).push(LINE, " ")
-        } else if styled {
-            title.raw(&name).raw(&pill).push(LINE, " ")
+            Spans::new()
         } else {
-            title.push(SOFT, &name).raw(&pill).push(LINE, " ")
+            let look = match (self.focused, styled) {
+                (true, true) => Pen::PLAIN.bold(),
+                (true, false) => Pen::fg(PETAL).bold(),
+                (false, true) => Pen::PLAIN,
+                (false, false) => Pen::fg(SOFT),
+            };
+            title.push(look, name).append(pill).push(quiet, " ")
         };
-        let mut top = Line::new().push(color(0), "╭");
+        let mut top = Spans::new().push(pen(0), "╭");
         if w > 2 {
-            top = top.push(color(1), "─").append(title.clone());
+            top = top.push(pen(1), "─").append(title);
         }
         // the status, with a dash either side of it and a space inside those
         let spare = (w - 1).saturating_sub(top.width() + 4);
@@ -641,25 +644,21 @@ impl Widget for Panel<'_> {
         while top.width() < w - 1 {
             let x = top.width();
             if !status.is_empty() && x == status_at {
-                let status = if status.contains('\x1b') {
-                    status.clone()
+                let look = if status.contains('\x1b') {
+                    Pen::PLAIN
                 } else {
-                    paint(MUTED, &status)
+                    Pen::fg(MUTED)
                 };
-                top = top.push(LINE, " ").raw(&status).push(LINE, " ");
+                top = top.push(quiet, " ").push(look, status.clone()).push(quiet, " ");
             } else {
-                top = top.push(color(x), "─");
+                top = top.push(pen(x), "─");
             }
         }
-        frame.print(area, 0, &top.push(color(w - 1), "╮").to_string());
+        frame.print_spans(area, 0, &top.push(pen(w - 1), "╮"));
 
         for y in 1..h - 1 {
-            frame.print(area.row(y), 0, &paint(color(perimeter - y), "│"));
-            frame.print(
-                Rect::new(area.x + w - 1, area.y + y, 1, 1),
-                0,
-                &paint(color(w - 1 + y), "│"),
-            );
+            frame.print_in(area.row(y), 0, "│", pen(perimeter - y));
+            frame.print_in(Rect::new(area.x + w - 1, area.y + y, 1, 1), 0, "│", pen(w - 1 + y));
         }
 
         let footer = if w >= 8 {
@@ -669,17 +668,15 @@ impl Widget for Panel<'_> {
         };
         let footer_w = if footer.is_empty() { 0 } else { text::width(&footer) + 2 };
         let bottom_at = |x: usize| (w - 1) + (h - 1) + (w - 1 - x);
-        let mut bottom = Line::new().push(color(bottom_at(0)), "╰");
+        let mut bottom = Spans::new().push(pen(bottom_at(0)), "╰");
         for x in 1..w - 2 - footer_w {
-            bottom = bottom.push(color(bottom_at(x)), "─");
+            bottom = bottom.push(pen(bottom_at(x)), "─");
         }
         if footer_w > 0 {
-            bottom = bottom.push(MUTED, &format!(" {footer} "));
+            bottom = bottom.paint(MUTED, format!(" {footer} "));
         }
-        let bottom = bottom
-            .push(color(bottom_at(w - 2)), "─")
-            .push(color(bottom_at(w - 1)), "╯");
-        frame.print(area.row(h - 1), 0, &bottom.to_string());
+        let bottom = bottom.push(pen(bottom_at(w - 2)), "─").push(pen(bottom_at(w - 1)), "╯");
+        frame.print_spans(area.row(h - 1), 0, &bottom);
 
         if let Some(body) = &self.body {
             body.render(self.inner(area), frame);
@@ -755,7 +752,7 @@ impl Widget for List {
             return;
         }
         if n == 0 {
-            frame.print(area, 0, &paint(MUTED, "nothing here yet"));
+            frame.print_in(area, 0, "nothing here yet", Pen::fg(MUTED));
             return;
         }
         let chosen = self.selected.map(|s| s.min(n - 1));
@@ -766,18 +763,17 @@ impl Widget for List {
         };
         let overflow = n > h;
         let text_w = area.width.saturating_sub(overflow as usize);
+        let soft = Pen::fg(SOFT);
         for (row, i) in (start..n).take(h).enumerate() {
             let line = area.row(row);
             let line = Rect::new(line.x, line.y, text_w, line.height);
+            let item = self.items[i].as_str();
             if Some(i) == chosen {
-                frame.print(
-                    line,
-                    0,
-                    &format!("{} {}", paint(ROSE, "›"), bold(&paint(TEXT, &self.items[i]))),
-                );
+                let mark = Spans::new().paint(ROSE, "›").raw(" ");
+                frame.print_spans(line, 0, &mark.push(Pen::fg(TEXT).bold(), item));
                 frame.tint(line, mix(TRACK, BERRY, 0.35));
             } else {
-                frame.print(line, 0, &format!("  {}", paint(SOFT, &self.items[i])));
+                frame.print_spans(line, 0, &Spans::new().raw("  ").push(soft, item));
             }
         }
         if overflow && area.width > 0 {
@@ -867,13 +863,13 @@ impl Scrollbar {
 impl Widget for Scrollbar {
     fn render(&self, area: Rect, frame: &mut Frame) {
         let Some(thumb) = self.thumb(area.height) else { return };
-        let color = self.color.unwrap_or(ROSE);
+        let (thumb_pen, track_pen) = (Pen::fg(self.color.unwrap_or(ROSE)), Pen::fg(TRACK));
         let glyph = if self.track { "┃" } else { "▐" };
         for row in 0..area.height {
             if thumb.contains(&row) {
-                frame.print(area, row, &paint(color, glyph));
+                frame.print_in(area, row, glyph, thumb_pen);
             } else if self.track {
-                frame.print(area, row, &paint(TRACK, "│"));
+                frame.print_in(area, row, "│", track_pen);
             }
         }
     }
@@ -1000,22 +996,20 @@ impl Tabs {
 
 impl Widget for Tabs {
     fn render(&self, area: Rect, frame: &mut Frame) {
-        let line = self.tabs.iter().enumerate().fold(Line::new(), |line, (i, tab)| {
-            let line = if i > 0 { line.space(1) } else { line };
+        let band = mix(TRACK, ROSE, 0.32);
+        let line = self.tabs.iter().enumerate().fold(Spans::new(), |line, (i, tab)| {
+            let line = if i > 0 { line.raw(" ") } else { line };
             let chosen = i == self.selected;
             let fg = tab.color.unwrap_or(if chosen { PETAL } else { MUTED });
-            let mut label = paint(fg, &format!(" {}", tab.title));
+            // the selected tab gets a background band, with the label's colours on top
+            let on = |pen: Pen| if chosen { pen.on(band) } else { pen };
+            let mut line = line.push(on(Pen::fg(fg)), format!(" {}", tab.title));
             if let Some((badge, color)) = &tab.badge {
-                label += &format!(" {}", paint(*color, badge));
+                line = line.push(on(Pen::PLAIN), " ").push(on(Pen::fg(*color)), badge.as_str());
             }
-            label.push(' ');
-            if chosen {
-                line.raw(&crate::style::paint_bg(mix(TRACK, ROSE, 0.32), &label))
-            } else {
-                line.raw(&label)
-            }
+            line.push(on(Pen::PLAIN), " ")
         });
-        line.render(area, frame);
+        frame.print_spans(area, 0, &line);
     }
 }
 
