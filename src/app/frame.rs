@@ -342,7 +342,9 @@ impl Cell {
         } else {
             self.ch
         });
-        out.extend(self.marks.iter().filter(|&&m| m != '\0'));
+        if self.marks[0] != '\0' {
+            out.extend(self.marks.iter().filter(|&&m| m != '\0'));
+        }
     }
 
     /// Draw `mark` on this cell's character, if there's room for it.
@@ -658,12 +660,15 @@ impl Sender {
             to.bg.push_sgr(48, &mut self.buf);
         }
         self.buf.push('m');
-        let changes = self.buf.len();
-        to.sgr(&mut self.buf);
-        if self.buf.len() - changes < changes - start {
-            self.buf.replace_range(start..changes, "");
-        } else {
-            self.buf.truncate(changes);
+        // resetting can only win when something has to be turned off
+        if gone != 0 || (to.fg == Ink::Default && from.fg != to.fg) || (to.bg == Ink::Default && from.bg != to.bg) {
+            let changes = self.buf.len();
+            to.sgr(&mut self.buf);
+            if self.buf.len() - changes < changes - start {
+                self.buf.replace_range(start..changes, "");
+            } else {
+                self.buf.truncate(changes);
+            }
         }
         self.style = Some(to);
     }
