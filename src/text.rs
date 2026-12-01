@@ -201,7 +201,8 @@ pub fn char_width(c: char) -> usize {
 
 // an ambiguous character that the terminal draws two columns wide
 fn wide_ambiguous(c: char) -> bool {
-    in_table(tables::AMBIGUOUS, c) && crate::glyphs::ambiguous_wide() && crate::glyphs::ascii_for(c).is_none()
+    // check the setting first: it's an atomic load, while the table is a binary search
+    crate::glyphs::ambiguous_wide() && in_table(tables::AMBIGUOUS, c) && crate::glyphs::ascii_for(c).is_none()
 }
 
 /// Columns the text takes up on screen, ignoring escape codes.
