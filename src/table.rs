@@ -1,9 +1,10 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
 
 use crate::block::Block;
 use crate::style::palette::{BLUSH, LINE, MUTED, ROSE, TEXT, TRACK};
-use crate::style::{Rgb, bold, mix, paint, paint_bg};
+use crate::style::{Rgb, bold, mix, paint, paint_bg, push_bold, push_painted};
 use crate::text;
 
 /// Which side of a column cells hug.
@@ -206,15 +207,16 @@ impl Table {
         if let Some(Some(a)) = self.align.get(col) {
             return *a;
         }
-        let numeric = self
-            .rows
-            .iter()
-            .filter_map(|r| r.cells.get(col))
-            .map(|c| text::strip_ansi(c))
-            .all(|c| {
-                let c = c.trim();
-                c.is_empty() || c.starts_with(|ch: char| ch.is_ascii_digit() || ch == '-' || ch == '$')
-            });
+        let numeric = self.rows.iter().filter_map(|r| r.cells.get(col)).all(|c| {
+            let stripped;
+            let c = if c.contains('\x1b') {
+                stripped = text::strip_ansi(c);
+                stripped.trim()
+            } else {
+                c.trim()
+            };
+            c.is_empty() || c.starts_with(|ch: char| ch.is_ascii_digit() || ch == '-' || ch == '$')
+        });
         if numeric && !self.rows.is_empty() {
             Align::Right
         } else {
@@ -224,8 +226,20 @@ impl Table {
 
     /// A cell's lines once its column's limit is applied: tabs become spaces and a newline
     /// starts another line, as wrapping would.
-    fn fit(&self, col: usize, raw: &str) -> Vec<String> {
+    fn fit<'a>(&self, col: usize, raw: &'a str) -> Lines<'a> {
         let limit = self.limits.get(col).copied().flatten();
+        // fast path: most cells are a single line that fits, so keep them as they are
+        if !raw.contains(['\t', '\n', '\r']) {
+            return match limit {
+                Some((cols, Overflow::Truncate)) if text::width(raw) > cols => {
+                    Lines::One(text::truncate(&text::strip_ansi(raw), cols).into())
+                }
+                Some((cols, Overflow::Wrap)) if text::width(raw) > cols => {
+                    Lines::Many(text::wrap(&text::strip_ansi(raw), cols))
+                }
+                _ => Lines::One(raw.into()),
+            };
+        }
         let raw = text::expand_tabs(raw);
         raw.split('\n')
             .map(|line| line.strip_suffix('\r').unwrap_or(line))
@@ -235,7 +249,8 @@ impl Table {
                 Some((cols, Overflow::Wrap)) => text::wrap(&text::strip_ansi(line), cols),
                 None => vec![line.to_string()],
             })
-            .collect()
+            .collect::<Vec<_>>()
+            .into()
     }
 
     /// The table as lines.
@@ -249,7 +264,7 @@ impl Table {
     }
 
     /// Every cell fitted to its column, and how wide and which way round each column is.
-    fn layout(&self) -> Layout {
+    fn layout<'a>(&'a self) -> Layout<'a> {
         let cols = self
             .rows
             .iter()
@@ -258,13 +273,13 @@ impl Table {
             .chain(self.footer.as_ref().map(Vec::len))
             .max()
             .unwrap_or(0);
-        let fitted = |cells: &[String]| -> Vec<Vec<String>> {
+        let fitted = |cells: &'a [String]| -> Vec<Lines<'a>> {
             (0..cols)
                 .map(|c| self.fit(c, cells.get(c).map_or("", String::as_str)))
                 .collect()
         };
         let header = fitted(&self.headers);
-        let rows: Vec<(Vec<Vec<String>>, bool)> = self.rows.iter().map(|r| (fitted(&r.cells), r.highlight)).collect();
+        let rows: Vec<(Vec<Lines>, bool)> = self.rows.iter().map(|r| (fitted(&r.cells), r.highlight)).collect();
         let footer = self.footer.as_deref().map(fitted);
         let widths: Vec<usize> = (0..cols)
             .map(|c| {
@@ -273,7 +288,7 @@ impl Table {
                     .map(|(r, _)| &r[c])
                     .chain([&header[c]])
                     .chain(footer.iter().map(|f| &f[c]));
-                all.flat_map(|lines| lines.iter().map(|l| text::width(l)))
+                all.flat_map(|lines| lines.iter().map(text::width))
                     .max()
                     .unwrap_or(0)
                     .max(1)
@@ -424,31 +439,38 @@ impl Table {
     }
 
     /// One table row as lines (several if a column wraps), cells padded and joined by `sep`.
-    fn cells(&self, l: &Layout, cells: &[Vec<String>], look: &Look, sep: &str) -> Vec<String> {
+    fn cells(&self, l: &Layout, cells: &[Lines], look: &Look, sep: &str) -> Vec<String> {
         (0..height(cells))
             .map(|i| {
-                let parts: Vec<String> = (0..l.cols)
-                    .map(|c| {
-                        let raw = cells[c].get(i).map_or("", String::as_str);
-                        // plain cells get the row's colour; styled ones keep their own; an
-                        // empty body cell gets a quiet dot, so it reads as empty, not missing,
-                        // unless the table asks for blanks
-                        let cell = if raw.contains('\x1b') {
-                            raw.to_string()
-                        } else if look.body && !self.blank && i == 0 && cells[c].iter().all(String::is_empty) {
-                            paint(MUTED, "·")
-                        } else if look.bold {
-                            bold(&paint(look.color, raw))
-                        } else {
-                            paint(look.color, raw)
-                        };
-                        match l.aligns[c] {
-                            Align::Left => text::pad(&cell, l.widths[c]),
-                            Align::Right => text::pad_left(&cell, l.widths[c]),
-                        }
-                    })
-                    .collect();
-                parts.join(sep)
+                let mut line = String::new();
+                for c in 0..l.cols {
+                    if c > 0 {
+                        line.push_str(sep);
+                    }
+                    let raw = cells[c].get(i).unwrap_or("");
+                    // plain cells get the row's colour and styled ones keep their own. An empty body
+                    // cell gets a dim dot so it reads as empty rather than missing, unless the table
+                    // asked for blanks
+                    let dot = look.body && !self.blank && i == 0 && cells[c].iter().all(str::is_empty);
+                    let shown = if dot { "·" } else { raw };
+                    let gap = l.widths[c].saturating_sub(text::width(shown));
+                    if l.aligns[c] == Align::Right {
+                        line.extend(std::iter::repeat_n(' ', gap));
+                    }
+                    if raw.contains('\x1b') {
+                        line.push_str(raw);
+                    } else if dot {
+                        push_painted(&mut line, MUTED, "·");
+                    } else if look.bold {
+                        push_bold(&mut line, |line| push_painted(line, look.color, raw));
+                    } else {
+                        push_painted(&mut line, look.color, raw);
+                    }
+                    if l.aligns[c] == Align::Left {
+                        line.extend(std::iter::repeat_n(' ', gap));
+                    }
+                }
+                line
             })
             .collect()
     }
@@ -462,11 +484,11 @@ impl Table {
 /// The faint tint behind striped rows (redrawn light on light terminals).
 const STRIPE: Rgb = Rgb(38, 32, 36);
 
-struct Layout {
+struct Layout<'a> {
     cols: usize,
-    header: Vec<Vec<String>>,
-    rows: Vec<(Vec<Vec<String>>, bool)>,
-    footer: Option<Vec<Vec<String>>>,
+    header: Vec<Lines<'a>>,
+    rows: Vec<(Vec<Lines<'a>>, bool)>,
+    footer: Option<Vec<Lines<'a>>>,
     widths: Vec<usize>,
     aligns: Vec<Align>,
 }
@@ -505,9 +527,41 @@ impl Look {
     }
 }
 
+/// A cell's lines once fitted to its column: nearly always one, kept as it came.
+enum Lines<'a> {
+    One(Cow<'a, str>),
+    Many(Vec<String>),
+}
+
+impl Lines<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Lines::One(_) => 1,
+            Lines::Many(lines) => lines.len(),
+        }
+    }
+
+    fn get(&self, i: usize) -> Option<&str> {
+        match self {
+            Lines::One(line) => (i == 0).then_some(line),
+            Lines::Many(lines) => lines.get(i).map(String::as_str),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.len()).filter_map(|i| self.get(i))
+    }
+}
+
+impl From<Vec<String>> for Lines<'_> {
+    fn from(lines: Vec<String>) -> Self {
+        Lines::Many(lines)
+    }
+}
+
 /// How many lines a row takes.
-fn height(cells: &[Vec<String>]) -> usize {
-    cells.iter().map(Vec::len).max().unwrap_or(1).max(1)
+fn height(cells: &[Lines]) -> usize {
+    cells.iter().map(Lines::len).max().unwrap_or(1).max(1)
 }
 
 fn set<T: Clone + Default>(v: &mut Vec<T>, i: usize, value: T) {

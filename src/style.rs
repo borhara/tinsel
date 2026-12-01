@@ -717,7 +717,7 @@ pub(crate) fn push_number(out: &mut String, n: impl Into<usize>) {
 }
 
 /// `s` in `rgb`, added to `out`, as [`paint`] makes it.
-fn push_painted(out: &mut String, rgb: Rgb, s: &str) {
+pub(crate) fn push_painted(out: &mut String, rgb: Rgb, s: &str) {
     if color_mode() == ColorMode::None {
         out.push_str(s);
         return;
@@ -849,6 +849,16 @@ fn attr(on: u8, off: u8, s: &str) -> String {
     push_number(&mut out, off);
     out.push('m');
     out
+}
+
+/// Whatever `inner` adds to `out`, bold, as [`bold`] makes it.
+pub(crate) fn push_bold(out: &mut String, inner: impl FnOnce(&mut String)) {
+    if color_mode() == ColorMode::None {
+        return inner(out);
+    }
+    out.push_str("\x1b[1m");
+    inner(out);
+    out.push_str("\x1b[22m");
 }
 
 /// Bold text.
