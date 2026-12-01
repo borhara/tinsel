@@ -4676,6 +4676,34 @@ assert_eq!(frame.snapshot().plain(), "  tvim");
 ```
 
 ```rust
+pub fn print_spans(&mut self, area: Rect, row: usize, spans: &Spans<'_>) -> usize
+```
+
+`print` for `Spans`: each piece in its own pen, without escape codes
+to write and read back. Returns how many columns it took.
+
+```rust
+pub fn print_spans_from(&mut self, area: Rect, row: usize, spans: &Spans<'_>, mut skip: usize) -> usize
+```
+
+`print_from` for `Spans`: the first `skip` columns left out,
+for scrolling sideways.
+
+```rust
+pub fn print_in(&mut self, area: Rect, row: usize, text: &str, pen: Pen) -> usize
+```
+
+`print` of `text` in `pen`: quicker than printing it painted, as
+there are no escape codes to read back. Returns how many columns it took.
+
+```rust
+pub fn put(&mut self, x: usize, y: usize, ch: char, pen: Pen)
+```
+
+One character in `pen` at column `x` of row `y`, for widgets drawn a cell at a time.
+A wide character takes the cell after it too; off the frame, nothing's drawn.
+
+```rust
 pub fn lines(&mut self, area: Rect, block: &Block)
 ```
 
@@ -4967,6 +4995,153 @@ frame.print(frame.area(), 0, "a&b");
 let pre = frame.html_pre();
 assert!(pre.starts_with("<pre style=") && pre.ends_with("a&amp;b </pre>"));
 ```
+
+## Pen
+
+`tinsel::app::Pen` · struct
+
+```rust
+pub struct Pen(Style)
+```
+
+A style to draw with straight into a frame's cells, for widgets of your own: what
+`paint`, `paint_on` and `bold` would
+make, without escape codes for the frame to read back. tinsel's own widgets draw with
+these, and it's the quickest way to draw: give one to `Frame::print_in` or
+`Frame::put`, or build a line from several with `Spans`.
+
+A pen is worked out for the colour mode in use when it's made, so make them as you draw
+rather than keeping them from one run to the next.
+
+```rust
+use tinsel::app::{Frame, Pen};
+use tinsel::palette;
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut frame = Frame::new(12, 1);
+let title = Pen::fg(palette::ROSE).bold();
+frame.print_in(frame.area(), 0, "deploys", title);
+frame.put(10, 0, '✓', Pen::fg(palette::SAGE));
+assert_eq!(frame.snapshot().plain(), "deploys   ✓");
+```
+
+**Methods**
+
+```rust
+pub const PLAIN: Pen = Pen(Style {
+        fg: Ink::Default,
+        bg: Ink::Default,
+        attrs: 0,
+    })
+```
+
+No style: text as given, keeping any escape codes it contains.
+
+```rust
+pub fn fg(rgb: Rgb) -> Pen
+```
+
+Text in `rgb`.
+
+```rust
+pub fn on(self, rgb: Rgb) -> Pen
+```
+
+This, on a background of `rgb`.
+
+```rust
+pub fn bold(self) -> Pen
+```
+
+This, bold.
+
+```rust
+pub fn dim(self) -> Pen
+```
+
+This, dimmed.
+
+```rust
+pub fn italic(self) -> Pen
+```
+
+This, in italics.
+
+```rust
+pub fn underline(self) -> Pen
+```
+
+This, underlined.
+
+```rust
+pub fn reverse(self) -> Pen
+```
+
+This, with its colours swapped.
+
+## Spans
+
+`tinsel::app::Spans` · struct
+
+```rust
+pub struct Spans<'a>
+```
+
+Pieces of a line, each in a `Pen` of its own, built up as a `Line` is
+and drawn with `Frame::print_spans`. Text can be borrowed or owned.
+
+```rust
+use tinsel::app::{Frame, Pen, Spans};
+use tinsel::palette;
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let line = Spans::new()
+    .paint(palette::SAGE, "● ")
+    .push(Pen::fg(palette::TEXT).bold(), "api")
+    .paint(palette::MUTED, format!("  {} ms", 42));
+let mut frame = Frame::new(14, 1);
+frame.print_spans(frame.area(), 0, &line);
+assert_eq!(frame.snapshot().plain(), "● api  42 ms");
+assert_eq!(line.width(), 12);
+```
+
+**Methods**
+
+```rust
+pub fn new() -> Self
+```
+
+Nothing yet.
+
+```rust
+pub fn push(mut self, pen: Pen, text: impl Into<std::borrow::Cow<'a, str>>) -> Self
+```
+
+Add text in a pen.
+
+```rust
+pub fn paint(self, rgb: Rgb, text: impl Into<std::borrow::Cow<'a, str>>) -> Self
+```
+
+Add text in `rgb`, as `Line::push` does.
+
+```rust
+pub fn raw(self, text: impl Into<std::borrow::Cow<'a, str>>) -> Self
+```
+
+Add text that brings its own style, if any: something already painted, say.
+
+```rust
+pub fn append(mut self, other: Spans<'a>) -> Self
+```
+
+Add another's pieces to the end of this.
+
+```rust
+pub fn width(&self) -> usize
+```
+
+How many columns it takes.
 
 ## TerminalCursor
 
@@ -7290,19 +7465,24 @@ pub trait Widget
 Something that can draw itself into a rectangle of a `Frame`.
 
 Implement it for your own pieces; they can then go anywhere a built-in one can, including
-inside a `Panel`.
+inside a `Panel`. Drawing with a `Pen` (`Frame::print_in`,
+`Frame::put`, or `Spans` for a line in several styles) is how tinsel's
+own widgets draw, and quicker than `Frame::print` with painted text, which the frame
+has to read the escape codes back out of.
 
 ```rust
-use tinsel::app::{Frame, Rect, Widget};
-use tinsel::{paint, palette};
+use tinsel::app::{Frame, Pen, Rect, Widget};
+use tinsel::palette;
 
-struct Heart;
+struct Hearts;
 
-impl Widget for Heart {
+impl Widget for Hearts {
     fn render(&self, area: Rect, frame: &mut Frame) {
-        let heart = paint(palette::ROSE, "♥");
-        for row in 0..area.height {
-            frame.print(area, row, &heart.repeat(area.width));
+        let pen = Pen::fg(palette::ROSE);
+        for y in area.y..area.y + area.height {
+            for x in area.x..area.x + area.width {
+                frame.put(x, y, '♥', pen);
+            }
         }
     }
 }

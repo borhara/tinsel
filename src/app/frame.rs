@@ -446,22 +446,39 @@ impl CursorShape {
     }
 }
 
-/// A style to draw with straight into a frame's cells, worked out once for the colour mode,
-/// theme and accent in use: what [`paint`](crate::paint), [`paint_on`](crate::paint_on) and
-/// [`bold`](crate::bold) would make, without escape codes for the frame to read back.
+/// A style to draw with straight into a frame's cells, for widgets of your own: what
+/// [`paint`](crate::paint), [`paint_on`](crate::paint_on) and [`bold`](crate::bold) would
+/// make, without escape codes for the frame to read back. tinsel's own widgets draw with
+/// these, and it's the quickest way to draw: give one to [`Frame::print_in`] or
+/// [`Frame::put`], or build a line from several with [`Spans`].
+///
+/// A pen is worked out for the colour mode in use when it's made, so make them as you draw
+/// rather than keeping them from one run to the next.
+///
+/// ```
+/// use tinsel::app::{Frame, Pen};
+/// use tinsel::palette;
+///
+/// tinsel::set_color_mode(tinsel::ColorMode::None);
+/// let mut frame = Frame::new(12, 1);
+/// let title = Pen::fg(palette::ROSE).bold();
+/// frame.print_in(frame.area(), 0, "deploys", title);
+/// frame.put(10, 0, '✓', Pen::fg(palette::SAGE));
+/// assert_eq!(frame.snapshot().plain(), "deploys   ✓");
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Pen(Style);
+pub struct Pen(Style);
 
 impl Pen {
     /// No style: text as given, keeping any escape codes it contains.
-    pub(crate) const PLAIN: Pen = Pen(Style {
+    pub const PLAIN: Pen = Pen(Style {
         fg: Ink::Default,
         bg: Ink::Default,
         attrs: 0,
     });
 
     /// Text in `rgb`.
-    pub(crate) fn fg(rgb: Rgb) -> Pen {
+    pub fn fg(rgb: Rgb) -> Pen {
         Pen(Style {
             fg: Ink::of(rgb),
             ..Style::default()
@@ -469,7 +486,8 @@ impl Pen {
     }
 
     /// This, on a background of `rgb`.
-    pub(crate) fn on(self, rgb: Rgb) -> Pen {
+    #[must_use]
+    pub fn on(self, rgb: Rgb) -> Pen {
         Pen(Style {
             bg: Ink::of(rgb),
             ..self.0
@@ -504,12 +522,43 @@ impl Pen {
         style
     }
 
-    pub(crate) fn bold(self) -> Pen {
+    /// This, bold.
+    #[must_use]
+    pub fn bold(self) -> Pen {
+        self.with(BOLD)
+    }
+
+    /// This, dimmed.
+    #[must_use]
+    pub fn dim(self) -> Pen {
+        self.with(DIM)
+    }
+
+    /// This, in italics.
+    #[must_use]
+    pub fn italic(self) -> Pen {
+        self.with(ITALIC)
+    }
+
+    /// This, underlined.
+    #[must_use]
+    pub fn underline(self) -> Pen {
+        self.with(UNDERLINE)
+    }
+
+    /// This, with its colours swapped.
+    #[must_use]
+    pub fn reverse(self) -> Pen {
+        self.with(REVERSE)
+    }
+
+    /// This with an attribute on, unless there's no styling at all, as with `NO_COLOR`.
+    fn with(self, attr: u8) -> Pen {
         if crate::style::color_mode() == crate::style::ColorMode::None {
             return self;
         }
         Pen(Style {
-            attrs: self.0.attrs | BOLD,
+            attrs: self.0.attrs | attr,
             ..self.0
         })
     }
@@ -523,21 +572,38 @@ struct Written {
     style: Style,
 }
 
-/// Pieces of a line, each in a [`Pen`] of its own, to build as a [`Line`](crate::Line) is
-/// built and draw with [`Frame::print_spans`].
+/// Pieces of a line, each in a [`Pen`] of its own, built up as a [`Line`](crate::Line) is
+/// and drawn with [`Frame::print_spans`]. Text can be borrowed or owned.
+///
+/// ```
+/// use tinsel::app::{Frame, Pen, Spans};
+/// use tinsel::palette;
+///
+/// tinsel::set_color_mode(tinsel::ColorMode::None);
+/// let line = Spans::new()
+///     .paint(palette::SAGE, "● ")
+///     .push(Pen::fg(palette::TEXT).bold(), "api")
+///     .paint(palette::MUTED, format!("  {} ms", 42));
+/// let mut frame = Frame::new(14, 1);
+/// frame.print_spans(frame.area(), 0, &line);
+/// assert_eq!(frame.snapshot().plain(), "● api  42 ms");
+/// assert_eq!(line.width(), 12);
+/// ```
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Spans<'a> {
+pub struct Spans<'a> {
     pieces: Vec<(Pen, std::borrow::Cow<'a, str>)>,
     width: usize,
 }
 
 impl<'a> Spans<'a> {
-    pub(crate) fn new() -> Self {
+    /// Nothing yet.
+    pub fn new() -> Self {
         Spans::default()
     }
 
-    /// Add text in a pen, as part of the last piece when that's in the same one.
-    pub(crate) fn push(mut self, pen: Pen, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+    /// Add text in a pen.
+    #[must_use]
+    pub fn push(mut self, pen: Pen, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
         let text = text.into();
         self.width += crate::text::width(&text);
         match self.pieces.last_mut() {
@@ -569,23 +635,28 @@ impl<'a> Spans<'a> {
     }
 
     /// Add text in `rgb`, as [`Line::push`](crate::Line::push) does.
-    pub(crate) fn paint(self, rgb: Rgb, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+    #[must_use]
+    pub fn paint(self, rgb: Rgb, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
         self.push(Pen::fg(rgb), text)
     }
 
-    /// Add text that brings its own style, if any.
-    pub(crate) fn raw(self, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
+    /// Add text that brings its own style, if any: something already painted, say.
+    #[must_use]
+    pub fn raw(self, text: impl Into<std::borrow::Cow<'a, str>>) -> Self {
         self.push(Pen::PLAIN, text)
     }
 
-    pub(crate) fn append(mut self, other: Spans<'a>) -> Self {
+    /// Add another's pieces to the end of this.
+    #[must_use]
+    pub fn append(mut self, other: Spans<'a>) -> Self {
         for (pen, text) in other.pieces {
             self = self.push(pen, text);
         }
         self
     }
 
-    pub(crate) fn width(&self) -> usize {
+    /// How many columns it takes.
+    pub fn width(&self) -> usize {
         self.width
     }
 }
@@ -992,13 +1063,14 @@ impl Frame {
     }
 
     /// [`print`](Frame::print) for [`Spans`]: each piece in its own pen, without escape codes
-    /// to write and read back.
-    pub(crate) fn print_spans(&mut self, area: Rect, row: usize, spans: &Spans<'_>) -> usize {
+    /// to write and read back. Returns how many columns it took.
+    pub fn print_spans(&mut self, area: Rect, row: usize, spans: &Spans<'_>) -> usize {
         self.print_spans_from(area, row, spans, 0)
     }
 
-    /// [`print_from`](Frame::print_from) for [`Spans`].
-    pub(crate) fn print_spans_from(&mut self, area: Rect, row: usize, spans: &Spans<'_>, mut skip: usize) -> usize {
+    /// [`print_from`](Frame::print_from) for [`Spans`]: the first `skip` columns left out,
+    /// for scrolling sideways.
+    pub fn print_spans_from(&mut self, area: Rect, row: usize, spans: &Spans<'_>, mut skip: usize) -> usize {
         let area = area.intersect(self.area());
         if row >= area.height {
             return 0;
@@ -1019,14 +1091,22 @@ impl Frame {
         x - area.x
     }
 
-    /// [`print`](Frame::print) of `text` painted with `pen`.
-    pub(crate) fn print_in(&mut self, area: Rect, row: usize, text: &str, pen: Pen) -> usize {
+    /// [`print`](Frame::print) of `text` in `pen`: quicker than printing it painted, as
+    /// there are no escape codes to read back. Returns how many columns it took.
+    pub fn print_in(&mut self, area: Rect, row: usize, text: &str, pen: Pen) -> usize {
         let area = area.intersect(self.area());
         if row >= area.height {
             return 0;
         }
         self.write_in(area.x, area.y + row, area.x + area.width, text, &mut 0, pen.0)
             .cols
+    }
+
+    /// One character in `pen` at column `x` of row `y`, for widgets drawn a cell at a time.
+    /// A wide character takes the cell after it too; off the frame, nothing's drawn.
+    pub fn put(&mut self, x: usize, y: usize, ch: char, pen: Pen) {
+        let width = crate::text::char_width(ch).max(1);
+        self.print_in(Rect::new(x, y, width, 1), 0, ch.encode_utf8(&mut [0; 4]), pen);
     }
 
     /// Write each line of a block into `area`, one per row, from the top.
@@ -1474,7 +1554,7 @@ impl Frame {
                 // half of a wide character scrolled off: the half still showing is a space
                 if w > *skip && col < end {
                     let style = self.over(row + col, style);
-                    self.put(row, col, Cell::new(' ', style));
+                    self.put_cell(row, col, Cell::new(' ', style));
                     col += 1;
                 }
                 *skip = skip.saturating_sub(w);
@@ -1485,9 +1565,9 @@ impl Frame {
                 break;
             }
             let style = self.over(row + col, style);
-            self.put(row, col, Cell::new(c, style));
+            self.put_cell(row, col, Cell::new(c, style));
             if w == 2 {
-                self.put(row, col + 1, Cell::new('\0', style));
+                self.put_cell(row, col + 1, Cell::new('\0', style));
             }
             last = Some(row + col);
             col += w;
@@ -1508,7 +1588,7 @@ impl Frame {
     }
 
     /// Set one cell, tidying up any wide character it cuts in half.
-    fn put(&mut self, row: usize, col: usize, cell: Cell) {
+    fn put_cell(&mut self, row: usize, col: usize, cell: Cell) {
         let old = self.cells[row + col];
         if old.ch == '\0' && col > 0 {
             let left = &mut self.cells[row + col - 1];
@@ -2283,6 +2363,23 @@ mod tests {
         // nothing to fit into
         assert_eq!(f.print_right(Rect::new(0, 0, 0, 1), 0, "x"), 0);
         assert_eq!(f.print_center(Rect::new(0, 0, 3, 1), 4, "x"), 0);
+    }
+
+    #[test]
+    fn a_pen_draws_a_cell_at_a_time() {
+        let mut f = Frame::new(4, 1);
+        f.put(0, 0, '世', Pen::PLAIN);
+        f.put(2, 0, 'x', Pen::PLAIN);
+        // a wide character with no room for its second half, and one off the frame
+        f.put(3, 0, '界', Pen::PLAIN);
+        f.put(9, 0, 'y', Pen::PLAIN);
+        f.put(0, 5, 'y', Pen::PLAIN);
+        assert_eq!(f.snapshot().plain(), "世x");
+        crate::with_color_mode(crate::ColorMode::TrueColor, || {
+            let mut f = Frame::new(2, 1);
+            f.put(0, 0, 'a', Pen::fg(Rgb(1, 2, 3)).bold().underline());
+            assert_eq!(f.snapshot().lines()[0], "\x1b[0;1;4;38;2;1;2;3ma\x1b[0m");
+        });
     }
 
     #[test]

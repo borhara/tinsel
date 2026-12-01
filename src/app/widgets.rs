@@ -22,19 +22,24 @@ pub(super) const SPARKLE_FPS: u32 = 15;
 /// Something that can draw itself into a rectangle of a [`Frame`].
 ///
 /// Implement it for your own pieces; they can then go anywhere a built-in one can, including
-/// inside a [`Panel`].
+/// inside a [`Panel`]. Drawing with a [`Pen`](super::Pen) ([`Frame::print_in`],
+/// [`Frame::put`], or [`Spans`](super::Spans) for a line in several styles) is how tinsel's
+/// own widgets draw, and quicker than [`Frame::print`] with painted text, which the frame
+/// has to read the escape codes back out of.
 ///
 /// ```
-/// use tinsel::app::{Frame, Rect, Widget};
-/// use tinsel::{paint, palette};
+/// use tinsel::app::{Frame, Pen, Rect, Widget};
+/// use tinsel::palette;
 ///
-/// struct Heart;
+/// struct Hearts;
 ///
-/// impl Widget for Heart {
+/// impl Widget for Hearts {
 ///     fn render(&self, area: Rect, frame: &mut Frame) {
-///         let heart = paint(palette::ROSE, "♥");
-///         for row in 0..area.height {
-///             frame.print(area, row, &heart.repeat(area.width));
+///         let pen = Pen::fg(palette::ROSE);
+///         for y in area.y..area.y + area.height {
+///             for x in area.x..area.x + area.width {
+///                 frame.put(x, y, '♥', pen);
+///             }
 ///         }
 ///     }
 /// }
