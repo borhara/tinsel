@@ -649,16 +649,66 @@ pub(crate) fn shown(rgb: Rgb) -> Rgb {
 
 /// The SGR parameters for a colour; `layer` is 38 for foreground, 48 for background.
 pub(crate) fn sgr(rgb: Rgb, layer: u8) -> String {
+    let mut out = String::new();
+    push_sgr(&mut out, rgb, layer);
+    out
+}
+
+/// [`sgr`], added to `out`: it runs for every bit of coloured text, so it's built in place.
+pub(crate) fn push_sgr(out: &mut String, rgb: Rgb, layer: u8) {
     let Rgb(r, g, b) = shown(rgb);
     match color_mode() {
-        ColorMode::TrueColor => format!("{layer};2;{r};{g};{b}"),
+        ColorMode::TrueColor => {
+            push_number(out, layer);
+            out.push_str(";2;");
+            push_number(out, r);
+            out.push(';');
+            push_number(out, g);
+            out.push(';');
+            push_number(out, b);
+        }
         // 30-37 and 90-97 for the text, 40-47 and 100-107 behind it
         ColorMode::Ansi16 => match ansi16(Rgb(r, g, b)) {
-            n @ 0..8 => format!("{}", layer - 8 + n),
-            n => format!("{}", layer + 52 + n - 8),
+            n @ 0..8 => push_number(out, layer - 8 + n),
+            n => push_number(out, layer + 52 + n - 8),
         },
-        _ => format!("{layer};5;{}", ansi256(Rgb(r, g, b))),
+        _ => {
+            push_number(out, layer);
+            out.push_str(";5;");
+            push_number(out, ansi256(Rgb(r, g, b)));
+        }
     }
+}
+
+/// Add a number in decimal, without the machinery of `write!`.
+pub(crate) fn push_number(out: &mut String, n: impl Into<usize>) {
+    let mut n: usize = n.into();
+    let mut digits = [0u8; 20];
+    let mut i = digits.len();
+    loop {
+        i -= 1;
+        digits[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    // only ASCII digits
+    out.push_str(std::str::from_utf8(&digits[i..]).unwrap_or_default());
+}
+
+/// `s` in `rgb`, added to `out`, as [`paint`] makes it.
+fn push_painted(out: &mut String, rgb: Rgb, s: &str) {
+    if color_mode() == ColorMode::None {
+        out.push_str(s);
+        return;
+    }
+    out.reserve(s.len() + 24);
+    out.push_str("\x1b[");
+    push_sgr(out, rgb, 38);
+    out.push('m');
+    out.push_str(s);
+    out.push_str("\x1b[39m");
 }
 
 /// The nearest of the 16 colours every terminal has, by kind rather than by shade, since a
@@ -718,10 +768,9 @@ pub(crate) fn ansi256(Rgb(r, g, b): Rgb) -> u8 {
 /// Colours come before the text they colour throughout tinsel: `paint(ROSE, "hi")`,
 /// [`paint_on`], [`paint_bg`], [`badge`](crate::badge), [`Line::push`].
 pub fn paint(rgb: Rgb, s: &str) -> String {
-    if color_mode() == ColorMode::None {
-        return s.to_string();
-    }
-    format!("\x1b[{}m{s}\x1b[39m", sgr(rgb, 38))
+    let mut out = String::new();
+    push_painted(&mut out, rgb, s);
+    out
 }
 
 /// Colour both the text and the cells behind it: `fg` text on `bg`.
@@ -736,7 +785,15 @@ pub fn paint_on(fg: Rgb, bg: Rgb, s: &str) -> String {
     if color_mode() == ColorMode::None {
         return s.to_string();
     }
-    format!("\x1b[{};{}m{s}\x1b[39;49m", sgr(fg, 38), sgr(bg, 48))
+    let mut out = String::with_capacity(s.len() + 48);
+    out.push_str("\x1b[");
+    push_sgr(&mut out, fg, 38);
+    out.push(';');
+    push_sgr(&mut out, bg, 48);
+    out.push('m');
+    out.push_str(s);
+    out.push_str("\x1b[39;49m");
+    out
 }
 
 /// Tint the cells behind the text, leaving its own colours alone.
@@ -751,14 +808,28 @@ pub fn paint_bg(bg: Rgb, s: &str) -> String {
     if color_mode() == ColorMode::None {
         return s.to_string();
     }
-    format!("\x1b[{}m{s}\x1b[49m", sgr(bg, 48))
+    let mut out = String::with_capacity(s.len() + 24);
+    out.push_str("\x1b[");
+    push_sgr(&mut out, bg, 48);
+    out.push('m');
+    out.push_str(s);
+    out.push_str("\x1b[49m");
+    out
 }
 
 fn attr(on: u8, off: u8, s: &str) -> String {
     if color_mode() == ColorMode::None {
         return s.to_string();
     }
-    format!("\x1b[{on}m{s}\x1b[{off}m")
+    let mut out = String::with_capacity(s.len() + 10);
+    out.push_str("\x1b[");
+    push_number(&mut out, on);
+    out.push('m');
+    out.push_str(s);
+    out.push_str("\x1b[");
+    push_number(&mut out, off);
+    out.push('m');
+    out
 }
 
 /// Bold text.
@@ -826,7 +897,7 @@ impl Line {
     /// Add text in a colour.
     #[must_use]
     pub fn push(mut self, rgb: Rgb, s: &str) -> Self {
-        self.text += &paint(rgb, s);
+        push_painted(&mut self.text, rgb, s);
         self.width += crate::text::width(s);
         self
     }

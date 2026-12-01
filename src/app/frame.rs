@@ -8,7 +8,7 @@ use super::Rect;
 use super::schedule::Wants;
 use super::widgets::Widget;
 use crate::block::Block;
-use crate::style::Rgb;
+use crate::style::{Rgb, push_number};
 use crate::text::char_width;
 
 const BOLD: u8 = 1;
@@ -569,23 +569,6 @@ impl Sender {
 
 fn digits(n: usize) -> usize {
     n.checked_ilog10().map_or(1, |d| d as usize + 1)
-}
-
-/// Add a number in decimal, without the machinery of `write!`.
-fn push_number(out: &mut String, n: impl Into<usize>) {
-    let mut n: usize = n.into();
-    let mut digits = [0u8; 20];
-    let mut i = digits.len();
-    loop {
-        i -= 1;
-        digits[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
-            break;
-        }
-    }
-    // only ASCII digits
-    out.push_str(std::str::from_utf8(&digits[i..]).unwrap_or_default());
 }
 
 /// Each attribute's bit and the SGR parameter that turns it on.
