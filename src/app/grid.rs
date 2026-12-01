@@ -8,7 +8,10 @@ use super::{Event, Frame, Keymap, Pen, Rect, Spans, Widget};
 use crate::Spinner;
 use crate::style::palette::{BERRY, BLUSH, MUTED, RED, ROSE, TEXT, TRACK};
 use crate::style::{ColorMode, Rgb, bold, color_mode, mix, paint, sample};
-use crate::table::{Align, Table};
+use crate::table::Align;
+// only needed for doc links and tests
+#[cfg(any(doc, test))]
+use crate::table::Table;
 use crate::text;
 
 /// Where the cursor row is in a [`Grid`], and how far it's scrolled: the grid's state, as
@@ -154,7 +157,7 @@ impl<'a> Grid<'a> {
     /// A grid with these column headers.
     pub fn new<S: Into<String>>(headers: impl IntoIterator<Item = S>) -> Self {
         Grid {
-            headers: headers.into_iter().map(Into::into).collect(),
+            headers: headers.into_iter().map(|h| one_line(h.into())).collect(),
             rows: Vec::new(),
             headings: Vec::new(),
             align: Vec::new(),
@@ -180,10 +183,12 @@ impl<'a> Grid<'a> {
     }
 
     /// Add a row of cells. Styled cells ([`badge`](crate::badge)s, coloured dots) are fine.
-    /// As with [`Table::row`], debug builds stop at a row with more cells than headers.
+    /// A row is one line: a cell's lines are joined with spaces, and its tabs reach the next
+    /// stop of 8. As with [`Table::row`], debug builds stop at a row with more cells than
+    /// headers.
     #[must_use]
     pub fn row<S: Into<String>>(mut self, cells: impl IntoIterator<Item = S>) -> Self {
-        let cells: Vec<String> = cells.into_iter().map(Into::into).collect();
+        let cells: Vec<String> = cells.into_iter().map(|c| one_line(c.into())).collect();
         crate::table::check_row("Grid", &self.headers, cells.len(), self.rows.len());
         self.rows.push(cells);
         self
@@ -363,46 +368,11 @@ impl<'a> Grid<'a> {
         headers
     }
 
-    /// The header and these rows laid out as a table, with each column as wide as `widths`
-    /// says and lined up as it would be with every row there, so drawing only the rows that
-    /// show looks the same as drawing them all.
-    /// `fill` is the column widened to fill the area, and how wide it now is.
-    fn table(
-        &self,
-        headers: &[String],
-        widths: &[usize],
-        fill: Option<(usize, usize)>,
-        rows: impl Iterator<Item = usize>,
-    ) -> Table {
-        let aligns: Vec<Align> = (0..widths.len()).map(|c| self.column_align(c)).collect();
-        // a header padded out to the column's full width holds the column open
-        let headers = widths.iter().zip(&aligns).enumerate().map(|(c, (&w, &align))| {
-            let header = headers.get(c).map_or("", String::as_str);
-            match align {
-                Align::Left => text::pad(header, w),
-                Align::Right => text::pad_left(header, w),
-            }
-        });
-        let mut table = Table::new(headers);
-        for row in rows {
-            table = table.row(self.rows[row].iter().cloned());
-        }
-        for (col, align) in aligns.into_iter().enumerate() {
-            table = table.align(col, align);
-        }
-        for &(col, cols) in self.limits.iter().chain(&fill) {
-            table = table.max_width(col, cols);
-        }
-        if self.blank {
-            table = table.blank_cells();
-        }
-        table
-    }
-
-    /// The header, its rule and the `shown` rows, as [`table`](Grid::table) lays them out,
-    /// less the two-column margin each line starts with, which the gutter replaces. A cell
-    /// on one line, as nearly all are, is drawn straight from its text; for one that spans
-    /// several lines or has tabs to expand, the table lays them all out.
+    /// The header, its rule and the `shown` rows, laid out as a [`Table`] lays out its lines,
+    /// less the two-column margin each starts with, which the gutter replaces. Each column is
+    /// as wide as `widths` says, lined up as it would be with every row there, so drawing
+    /// only the rows that show looks the same as drawing them all. `fill` is the column
+    /// widened to fill the area, and how wide it now is.
     fn lines<'s>(
         &'s self,
         headers: &[String],
@@ -410,18 +380,6 @@ impl<'a> Grid<'a> {
         fill: Option<(usize, usize)>,
         shown: &[usize],
     ) -> Vec<Spans<'s>> {
-        let awkward = |cell: &String| cell.contains(['\n', '\r', '\t']);
-        let cells = || shown.iter().flat_map(|&r| &self.rows[r]);
-        if headers.iter().any(awkward) || cells().any(awkward) {
-            let lines = self
-                .table(headers, widths, fill, shown.iter().copied())
-                .lines()
-                .into_lines();
-            return lines
-                .into_iter()
-                .map(|l| Spans::new().raw(l.chars().skip(2).collect::<String>()))
-                .collect();
-        }
         let cols = widths.len();
         let aligns: Vec<Align> = (0..cols).map(|c| self.column_align(c)).collect();
         // the table's width limits: the last one set for each column, with the fill column's
@@ -518,6 +476,16 @@ impl<'a> Grid<'a> {
             })
             .collect()
     }
+}
+
+/// A cell on one line, as a grid's rows are: its lines joined with spaces, then its tabs
+/// expanded, as the table it's laid out as would expand them.
+fn one_line(cell: String) -> String {
+    if !cell.contains(['\n', '\r', '\t']) {
+        return cell;
+    }
+    let joined = cell.replace("\r\n", " ").replace(['\n', '\r'], " ");
+    text::expand_tabs(&joined)
 }
 
 /// One row of a grid's table: its cells padded to `widths`, lined up as `aligns` says, three
@@ -781,6 +749,18 @@ mod tests {
         let mut f = Frame::new(w, h);
         f.render(f.area(), grid);
         f.snapshot().plain()
+    }
+
+    #[test]
+    fn a_cell_with_newlines_or_tabs_keeps_to_one_line_and_its_column() {
+        let grid = Grid::new(["k", "v"])
+            .row(["multi\nline", "x"])
+            .row(["tab\there", "y"])
+            .row(["last", "z"]);
+        assert_eq!(
+            drawn(30, 5, grid),
+            "  k              v\n  ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n  multi line     x\n  tab     here   y\n  last           z"
+        );
     }
 
     #[test]

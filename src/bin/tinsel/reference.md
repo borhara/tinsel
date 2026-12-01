@@ -5049,7 +5049,9 @@ pub fn row<S: Into<String>>(mut self, cells: impl IntoIterator<Item = S>) -> Sel
 ```
 
 Add a row of cells. Styled cells (`badge`s, coloured dots) are fine.
-As with `Table::row`, debug builds stop at a row with more cells than headers.
+A row is one line: a cell's lines are joined with spaces, and its tabs reach the next
+stop of 8. As with `Table::row`, debug builds stop at a row with more cells than
+headers.
 
 ```rust
 pub fn heading(mut self, text: impl Into<String>) -> Self
