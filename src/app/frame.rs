@@ -669,6 +669,8 @@ struct Sender {
     /// `None` until the first style is sent, as nothing is known of the terminal's before.
     style: Option<Style>,
     ascii: bool,
+    /// The row the cursor was last moved to, if it has been.
+    row: Option<usize>,
 }
 
 impl Sender {
@@ -677,7 +679,19 @@ impl Sender {
             buf,
             style: None,
             ascii: crate::glyphs::ascii(),
+            row: None,
         }
+    }
+
+    /// Move the cursor to column `x` of row `y`. The start of the row below the last one
+    /// moved to is a `\r\n` away, as with wrapping off nothing written leaves its row.
+    fn goto(&mut self, y: usize, x: usize, inline: bool) {
+        if x == 0 && y > 0 && self.row == Some(y - 1) {
+            self.buf.push_str("\r\n");
+        } else {
+            goto(&mut self.buf, y, x, inline);
+        }
+        self.row = Some(y);
     }
 
     /// Change the terminal's style to `to`.
@@ -1777,12 +1791,14 @@ impl Frame {
             let start = out.buf.len();
             whole.buf.clear();
             whole.style = out.style;
+            whole.row = out.row;
             self.send_changes(y, &prev.cells[span], &mut out);
             self.send_whole_row(y, &mut whole);
             if whole.buf.len() <= out.buf.len() - start {
                 out.buf.truncate(start);
                 out.buf.push_str(&whole.buf);
                 out.style = whole.style;
+                out.row = whole.row;
             }
         }
         // reset so whatever comes next (like the prompt under an inline app) starts unstyled
@@ -1813,7 +1829,7 @@ impl Frame {
             .iter()
             .rposition(|c| !(c.ch == ' ' && c.style.blank()))
             .map_or(0, |i| i + 1);
-        goto(&mut out.buf, y, 0, self.inline);
+        out.goto(y, 0, self.inline);
         out.cells(&row[..end], end == row.len());
         // with wrapping off, a full row leaves the cursor on its last cell, which erasing
         // to the end of the line would take with it
@@ -1853,7 +1869,7 @@ impl Frame {
             while end < row.len() && row[end].ch == '\0' {
                 end += 1;
             }
-            goto(&mut out.buf, y, start, self.inline);
+            out.goto(y, start, self.inline);
             out.cells(&row[start..end], true);
             x = end;
         }
@@ -2176,7 +2192,10 @@ mod tests {
             sent.starts_with("\x1b8\x1b[1G"),
             "the first row from the saved spot: {sent:?}"
         );
-        assert!(sent.contains("\x1b8\x1b[2B\x1b[1G"), "the third two below it: {sent:?}");
+        assert!(
+            sent.ends_with("\r\nend\x1b[K"),
+            "the rows after, a line apart: {sent:?}"
+        );
         let mut next = f.clone();
         next.print(Rect::new(4, 2, 2, 1), 0, "!");
         assert!(
@@ -2306,7 +2325,8 @@ mod tests {
         f.print(f.area(), 0, "abc");
         f.print(f.area(), 1, "ab");
         let diff = f.diff(None);
-        assert!(diff.contains("abc\x1b[2;1H"), "{diff:?}");
+        // after a full row, the next one is reached with \r\n, not a cursor position
+        assert!(diff.contains("abc\r\nab"), "{diff:?}");
         assert!(diff.ends_with("ab\x1b[K"), "{diff:?}");
     }
 
