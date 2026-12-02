@@ -27,6 +27,14 @@ to `List`, `Tabs`, `Plot`, `Stat`, `big` text, `hints` and twinkling `Sparkles`.
 is a table with a cursor, for lists you move through. Panels shimmer when focused, and
 lists scroll themselves.
 
+## Forms and menus
+
+`Focus` keeps track of which part has the keys, moved along with Tab. `TextInput`,
+`Checkbox`, `Radio` and `Dropdown` make a form of them. A `MenuBar` along the top, a
+`Menu` where someone right-clicks, and a `Palette` that finds any command by typing a few
+letters of it: each returns a `Choice`, `Picked(index)` or `Dismissed`. Try them in
+`tinsel widgets forms` and `tinsel widgets menus`.
+
 ## Widgets of your own
 
 Implement `Widget` (one `render` method) and yours goes anywhere a built-in one can, a
