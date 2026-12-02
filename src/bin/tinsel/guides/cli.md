@@ -23,6 +23,23 @@ It does what most programs need (flags, options, arguments, one level of subcomm
 values parsed into types) and no more; for rules between flags or anything fancier, clap
 is the one to reach for.
 
+## Tab completion
+
+The same description teaches bash, zsh and fish to complete your flags and commands, and
+paths for values named `<FILE>`, `<PATH>` or `<DIR>`. Give it a command of its own:
+
+```rust
+// .command(Cli::new("completions", "tab completion for your shell").arg("<SHELL>", "bash, zsh or fish"))
+if let Some(("completions", sub)) = args.command() {
+    let shell: tinsel::Shell = sub.arg("shell").unwrap_or_default().parse()?;
+    print!("{}", cli.completions(shell));
+}
+```
+
+```sh
+deploy completions zsh > "${fpath[1]}/_deploy"
+```
+
 ## Help that looks like the rest of your CLI
 
 With a short entrance on a terminal: lines fade in one after another while the name
