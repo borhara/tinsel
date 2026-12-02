@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# How heavy each crate is to depend on: the packages it builds on this machine, how long a
+# How heavy each crate is to depend on: the packages it brings with it, how long a
 # clean release build of a small program takes, and how big that program is. Each program
 # is built in a folder of its own under a temporary directory, from nothing, with the newest
 # release. tinsel's does what "all five" does between them: a screen of an app, a command
@@ -28,7 +28,7 @@ crates=(
 
 now() { python3 -c 'import time; print(time.time())'; }
 
-printf '%-12s %9s %9s %10s\n' crate packages build binary
+printf '%-12s %9s %9s %10s\n' crate deps build binary
 for entry in "${crates[@]}"; do
   IFS='|' read -r name adds body <<<"$entry"
   if [[ $# -gt 0 && $name != "$1" ]]; then
@@ -43,8 +43,10 @@ for entry in "${crates[@]}"; do
   start=$(now)
   (cd "$dir" && cargo build -q --release --offline)
   took=$(echo "$(now) - $start" | bc)
-  # every package built for this machine but the program itself
-  packages=$(($(cd "$dir" && cargo tree -q --offline -e normal,build --prefix none | sed 's/ (\*)$//' | sort -u | wc -l) - 1))
+  # every package built for this machine but the program and the crates it asked for
+  built=$(cd "$dir" && cargo tree -q --offline -e normal,build --prefix none | sed 's/ (\*)$//' | sort -u | wc -l)
+  asked=$(cd "$dir" && cargo tree -q --offline -e normal --depth 1 --prefix none | tail -n +2 | wc -l)
+  deps=$((built - 1 - asked))
   bytes=$(wc -c <"$dir/target/release/weigh")
-  printf '%-12s %9d %8.1fs %8dKB\n' "$name" "$packages" "$took" $((bytes / 1024))
+  printf '%-12s %9d %8.1fs %8dKB\n' "$name" "$deps" "$took" $((bytes / 1024))
 done
