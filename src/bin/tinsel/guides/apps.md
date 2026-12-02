@@ -27,6 +27,29 @@ to `List`, `Tabs`, `Plot`, `Stat`, `big` text, `hints` and twinkling `Sparkles`.
 is a table with a cursor, for lists you move through. Panels shimmer when focused, and
 lists scroll themselves.
 
+## Widgets of your own
+
+Implement `Widget` (one `render` method) and yours goes anywhere a built-in one can, a
+panel included. Draw with a `Pen`, as tinsel's own widgets do: `print_in` for text in one
+style, `print_spans` for a line in several, `put` for a cell at a time.
+
+```rust
+use tinsel::app::{Frame, Pen, Rect, Spans, Widget};
+use tinsel::palette::{MUTED, SAGE};
+
+struct Health { name: &'static str, ms: u32 }
+
+impl Widget for Health {
+    fn render(&self, area: Rect, frame: &mut Frame) {
+        let line = Spans::new()
+            .paint(SAGE, "● ")
+            .push(Pen::fg(SAGE).bold(), self.name)
+            .paint(MUTED, format!("  {} ms", self.ms));
+        frame.print_spans(area, 0, &line);
+    }
+}
+```
+
 ## Drawing only when needed
 
 A frame is drawn when something changes, or when it asks: `frame.animate()` for every
