@@ -8,6 +8,9 @@ use std::str::FromStr;
 use crate::help::Help;
 use crate::message::Report;
 
+mod completions;
+pub use completions::Shell;
+
 /// A flag or an option, from a spec like `-q, --quiet` or `-r, --region <NAME>`.
 #[derive(Clone, Debug)]
 struct Flag {

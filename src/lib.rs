@@ -136,7 +136,7 @@ mod widgets;
 
 pub use block::Block;
 pub use chart::{bars, heatmap, histogram, meter, sparkline};
-pub use cli::{Args, Cli, CliError, CliErrorKind};
+pub use cli::{Args, Cli, CliError, CliErrorKind, Shell};
 pub use doctor::doctor;
 pub use fps::{fps, set_fps};
 pub use glyphs::{Glyphs, ambiguous_wide, glyphs, set_ambiguous_wide, set_glyphs, with_ambiguous_wide, with_glyphs};

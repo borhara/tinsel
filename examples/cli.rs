@@ -1,7 +1,8 @@
 //! Reading the command line: flags, arguments and subcommands, with `--help` drawn from the
-//! same description. Try `-- --help`, `-- ship my-app --regon eu` or `-- stauts`.
+//! same description. Try `-- --help`, `-- ship my-app --regon eu`, `-- stauts` or
+//! `-- completions zsh`.
 
-use tinsel::Cli;
+use tinsel::{Cli, Shell};
 
 fn main() {
     let cli = Cli::new("deploy", "ship an app to the cloud")
@@ -15,6 +16,7 @@ fn main() {
         )
         .command(Cli::new("status", "what's running where"))
         .command(Cli::new("logs", "recent logs").flag("--since <TIME>", "how far back (default: 5m)"))
+        .command(Cli::new("completions", "tab completion for your shell").arg("<SHELL>", "bash, zsh or fish"))
         .example("deploy ship my-app --region us-east-1", "ship to the US east region");
     let args = cli.parse();
 
@@ -29,6 +31,10 @@ fn main() {
         }
         Some(("status", _)) => tinsel::info("everything's running"),
         Some(("logs", logs)) => tinsel::info(&format!("logs since {}", logs.value("since").unwrap_or("5m"))),
+        Some(("completions", sub)) => match sub.arg("shell").unwrap_or_default().parse::<Shell>() {
+            Ok(shell) => print!("{}", cli.completions(shell)),
+            Err(e) => tinsel::error(&e),
+        },
         _ => cli.help().print(),
     }
 }

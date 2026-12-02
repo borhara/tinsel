@@ -2685,6 +2685,36 @@ subcommand doesn't have but the program does is the program's, so `deploy status
 **Methods**
 
 ```rust
+pub fn completions(&self, shell: Shell) -> String
+```
+
+A script that teaches `shell` to complete this program's flags, subcommands and
+arguments with Tab. Values and arguments named like `<FILE>`, `<PATH>` or `<DIR>`
+complete paths. Print it from a command of your own and point people at it:
+
+```rust
+use tinsel::{Cli, Shell};
+
+let cli = Cli::new("deploy", "ship an app")
+    .flag("-c, --config <FILE>", "settings to use")
+    .command(Cli::new("logs", "recent logs"))
+    .command(Cli::new("completions", "tab completion for your shell").arg("<SHELL>", "bash, zsh or fish"));
+
+let args = cli.try_parse_from(["completions", "fish"])?;
+if let Some(("completions", sub)) = args.command() {
+    let shell: Shell = sub.arg("shell").unwrap_or_default().parse().unwrap();
+    let script = cli.completions(shell);
+    assert!(script.contains("complete -c deploy -n __fish_use_subcommand -a logs"));
+}
+```
+
+```text
+deploy completions bash > ~/.local/share/bash-completion/completions/deploy
+deploy completions zsh > "${fpath[1]}/_deploy"
+deploy completions fish > ~/.config/fish/completions/deploy.fish
+```
+
+```rust
 pub fn new(name: impl Into<String>, about: impl Into<String>) -> Self
 ```
 
@@ -2870,6 +2900,57 @@ BadValue(String),
 ```
 
 An option's value that didn't parse as what was asked for.
+
+## Shell
+
+`tinsel::Shell` · enum
+
+```rust
+pub enum Shell
+```
+
+A shell to write tab completions for, with `Cli::completions`. Parses from its name,
+`"bash"`, `"zsh"` or `"fish"`, as a program's `completions <SHELL>` command would take it.
+
+**Variants**
+
+```rust
+Bash,
+```
+
+bash, through `complete -F`.
+
+```rust
+Zsh,
+```
+
+zsh, through `_arguments`.
+
+```rust
+Fish,
+```
+
+fish, through `complete -c`.
+
+**Methods**
+
+```rust
+pub const ALL: [Shell; 3] = [Shell::Bash, Shell::Zsh, Shell::Fish]
+```
+
+Every shell tinsel writes completions for.
+
+```rust
+pub fn name(self) -> &'static str
+```
+
+The shell's name, as it parses.
+
+```rust
+pub fn from_env() -> Option<Shell>
+```
+
+The shell the user logs in with, from `SHELL`, if it's one of these.
 
 # Settings
 
