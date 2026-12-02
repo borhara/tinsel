@@ -4493,6 +4493,83 @@ pub fn handle(&mut self, event: &Event) -> Option<PathBuf>
 Move through the folders in response to an event. Returns the file picked with
 Enter, if one was.
 
+## Focus
+
+`tinsel::app::Focus` · struct
+
+```rust
+pub struct Focus<T>
+```
+
+Which of the parts of an app has the keys: its panels, or the fields of a form. Name the
+parts however suits you (an enum is usual), in the order Tab goes through them. Tab and
+Shift-Tab move along, going round at either end, and `is` says whether a
+part should draw itself focused and take the keys.
+
+```rust
+use tinsel::app::{Event, Focus, Key};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Part { Search, Results, Preview }
+
+let mut focus = Focus::new([Part::Search, Part::Results, Part::Preview]);
+assert!(focus.is(Part::Search));
+focus.handle(&Event::Key(Key::Tab));
+assert_eq!(focus.current(), Part::Results);
+focus.handle(&Event::Key(Key::BackTab));
+focus.handle(&Event::Key(Key::BackTab));
+assert_eq!(focus.current(), Part::Preview);
+```
+
+**Methods**
+
+```rust
+pub fn new(parts: impl IntoIterator<Item = T>) -> Self
+```
+
+The parts in Tab's order, the first focused.
+
+**Panics**
+
+With no parts, as something always has the focus.
+
+```rust
+pub fn current(&self) -> T
+```
+
+The part with the focus.
+
+```rust
+pub fn is(&self, part: T) -> bool
+```
+
+Whether `part` has the focus.
+
+```rust
+pub fn set(&mut self, part: T) -> bool
+```
+
+Give `part` the focus, as a click on it would. Returns whether it's one of the parts.
+
+```rust
+pub fn next(&mut self)
+```
+
+On to the next part, back to the first after the last.
+
+```rust
+pub fn prev(&mut self)
+```
+
+Back to the part before, round to the last from the first.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> bool
+```
+
+Move the focus in response to an event: Tab on, Shift-Tab back. Returns whether it
+moved, so the part that has the keys can take any other event.
+
 ## CursorShape
 
 `tinsel::app::CursorShape` · enum
