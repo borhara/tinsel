@@ -3944,6 +3944,89 @@ pub fn click(checked: &mut bool, area: Rect, event: &Event) -> bool
 Flip `checked` on a click anywhere in `area`, where it was drawn. Returns whether it
 flipped.
 
+## Dropdown
+
+`tinsel::app::Dropdown` · struct
+
+```rust
+pub struct Dropdown
+```
+
+One of a list, shown as the choice and a `▾`, that drops the list down to choose from
+when opened with Enter, Space, ↓ or a click. Keep one in your app and hand it events
+while it has the focus; while it's open it takes them all. Draw it after whatever's
+below it, so the list lies on top.
+
+```rust
+use tinsel::app::{Dropdown, Event, Frame, Key};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut region = Dropdown::new(["eu-west-2", "us-east-1", "ap-south-1"]);
+region.handle(&Event::Key(Key::Enter));
+assert!(region.is_open());
+let mut frame = Frame::new(16, 6);
+frame.render(frame.area(), &region);
+assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ eu-west-2  │"));
+
+region.handle(&Event::Key(Key::Down));
+assert!(region.handle(&Event::Key(Key::Enter)));
+assert_eq!(region.selected(), 1);
+let mut frame = Frame::new(16, 1);
+frame.render(frame.area(), &region);
+assert_eq!(frame.snapshot().plain(), "us-east-1    ▾");
+```
+
+**Methods**
+
+```rust
+pub fn new<S: Into<String>>(options: impl IntoIterator<Item = S>) -> Self
+```
+
+These options, the first chosen.
+
+```rust
+pub fn with_selected(mut self, index: usize) -> Self
+```
+
+Start with option `index` chosen.
+
+```rust
+pub fn selected(&self) -> usize
+```
+
+Which option is chosen.
+
+```rust
+pub fn value(&self) -> &str
+```
+
+The chosen option's text.
+
+```rust
+pub fn set_selected(&mut self, index: usize)
+```
+
+Choose option `index`.
+
+```rust
+pub fn focus(&mut self, focused: bool)
+```
+
+Whether it has the keys, which lights it up. Losing the focus closes it.
+
+```rust
+pub fn is_open(&self) -> bool
+```
+
+Whether the list is down, and taking every event.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> bool
+```
+
+Open, move through and choose from the list in response to an event. Returns whether
+the choice changed.
+
 ## Radio
 
 `tinsel::app::Radio` · struct

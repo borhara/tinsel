@@ -127,7 +127,7 @@ use std::time::{Duration, Instant};
 
 pub use calendar::Calendar;
 pub use canvas::Canvas;
-pub use choice::{Checkbox, Radio};
+pub use choice::{Checkbox, Dropdown, Radio};
 pub use clock::{Stopwatch, Timer};
 pub use field::{Edit, History, TextInput};
 pub use files::FilePicker;

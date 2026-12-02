@@ -119,6 +119,18 @@ impl Menu {
         self.highlighted = self.first();
     }
 
+    /// Highlight item `index`, as a dropdown does its choice when it opens.
+    pub(super) fn highlight(&mut self, index: usize) {
+        if self.items.get(index).is_some_and(|i| i.enabled) {
+            self.highlighted = index;
+        }
+    }
+
+    /// Draw it as it would be at `at`, kept inside `area`.
+    pub(super) fn draw_at(&self, area: Rect, at: (usize, usize), frame: &mut Frame) {
+        self.draw(area, at, frame);
+    }
+
     /// The item highlighted now.
     pub fn highlighted(&self) -> usize {
         self.highlighted

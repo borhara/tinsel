@@ -1,6 +1,8 @@
-//! Choices in a form: a box to tick, and one of a few options.
+//! Choices in a form: a box to tick, one of a few options, and one of a list that drops down.
 
-use super::{Event, Frame, Key, Mouse, MouseKind, Pen, Rect, Spans, Widget};
+use std::cell::Cell;
+
+use super::{Choice, Event, Frame, Key, Menu, Mouse, MouseKind, Pen, Rect, Spans, Widget};
 use crate::style::mix;
 use crate::style::palette::{BERRY, MUTED, ROSE, SOFT, TEXT, TRACK};
 use crate::text;
@@ -207,6 +209,154 @@ impl Widget for Radio {
     }
 }
 
+/// One of a list, shown as the choice and a `▾`, that drops the list down to choose from
+/// when opened with Enter, Space, ↓ or a click. Keep one in your app and hand it events
+/// while it has the focus; while it's open it takes them all. Draw it after whatever's
+/// below it, so the list lies on top.
+///
+/// ```
+/// use tinsel::app::{Dropdown, Event, Frame, Key};
+///
+/// tinsel::set_color_mode(tinsel::ColorMode::None);
+/// let mut region = Dropdown::new(["eu-west-2", "us-east-1", "ap-south-1"]);
+/// region.handle(&Event::Key(Key::Enter));
+/// assert!(region.is_open());
+/// let mut frame = Frame::new(16, 6);
+/// frame.render(frame.area(), &region);
+/// assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ eu-west-2  │"));
+///
+/// region.handle(&Event::Key(Key::Down));
+/// assert!(region.handle(&Event::Key(Key::Enter)));
+/// assert_eq!(region.selected(), 1);
+/// let mut frame = Frame::new(16, 1);
+/// frame.render(frame.area(), &region);
+/// assert_eq!(frame.snapshot().plain(), "us-east-1    ▾");
+/// ```
+#[derive(Clone, Debug)]
+pub struct Dropdown {
+    options: Vec<String>,
+    selected: usize,
+    focused: bool,
+    menu: Option<Menu>,
+    // where it was last drawn, for hit-testing clicks
+    drawn: Cell<Rect>,
+}
+
+impl Dropdown {
+    /// These options, the first chosen.
+    pub fn new<S: Into<String>>(options: impl IntoIterator<Item = S>) -> Self {
+        Dropdown {
+            options: options.into_iter().map(Into::into).collect(),
+            selected: 0,
+            focused: false,
+            menu: None,
+            drawn: Cell::new(Rect::default()),
+        }
+    }
+
+    /// Start with option `index` chosen.
+    #[must_use]
+    pub fn with_selected(mut self, index: usize) -> Self {
+        self.set_selected(index);
+        self
+    }
+
+    /// Which option is chosen.
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// The chosen option's text.
+    pub fn value(&self) -> &str {
+        self.options.get(self.selected).map_or("", String::as_str)
+    }
+
+    /// Choose option `index`.
+    pub fn set_selected(&mut self, index: usize) {
+        self.selected = index.min(self.options.len().saturating_sub(1));
+    }
+
+    /// Whether it has the keys, which lights it up. Losing the focus closes it.
+    pub fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.menu = None;
+        }
+    }
+
+    /// Whether the list is down, and taking every event.
+    pub fn is_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    fn open(&mut self) {
+        let drawn = self.drawn.get();
+        let mut menu = Menu::new(self.options.iter().cloned()).at(drawn.x.saturating_sub(1), drawn.y + 1);
+        menu.highlight(self.selected);
+        self.menu = Some(menu);
+    }
+
+    /// Open, move through and choose from the list in response to an event. Returns whether
+    /// the choice changed.
+    pub fn handle(&mut self, event: &Event) -> bool {
+        if self.options.is_empty() {
+            return false;
+        }
+        let Some(menu) = &mut self.menu else {
+            let clicked = matches!(event, Event::Mouse(Mouse { kind: MouseKind::Click, x, y, .. })
+                if self.drawn.get().contains(*x, *y));
+            if clicked || matches!(event, Event::Key(Key::Enter | Key::Char(' ') | Key::Down)) {
+                self.open();
+            }
+            return false;
+        };
+        match menu.handle(event) {
+            Some(Choice::Picked(i)) => {
+                self.menu = None;
+                let changed = i != self.selected;
+                self.selected = i;
+                changed
+            }
+            Some(Choice::Dismissed) => {
+                self.menu = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn width(&self) -> usize {
+        self.options.iter().map(|o| text::width(o)).max().unwrap_or(0) + 4
+    }
+}
+
+impl Widget for Dropdown {
+    fn render(&self, area: Rect, frame: &mut Frame) {
+        if area.is_empty() {
+            return;
+        }
+        let row = Rect::new(area.x, area.y, self.width().min(area.width), 1);
+        self.drawn.set(row);
+        let pen = if self.focused {
+            Pen::fg(TEXT).bold()
+        } else {
+            Pen::fg(TEXT)
+        };
+        frame.print_in(row, 0, self.value(), pen);
+        frame.print_right(row, 0, &crate::paint(if self.focused { ROSE } else { MUTED }, "▾"));
+        if self.focused {
+            frame.tint(row, lit());
+        }
+        if let Some(menu) = &self.menu {
+            menu.draw_at(frame.area(), (row.x.saturating_sub(1), row.y + 1), frame);
+        }
+    }
+
+    fn size(&self) -> Option<(usize, usize)> {
+        Some((self.width(), 1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,6 +388,21 @@ mod tests {
         assert_eq!(radio.at(area, 1, 5), Some(1));
         assert_eq!(radio.at(area, 1, 6), None);
         assert_eq!(radio.at(area, 1, 2), None);
+    }
+
+    #[test]
+    fn a_dropdown_opens_on_a_click_and_closes_without_choosing() {
+        let mut down = Dropdown::new(["a", "b"]).with_selected(1);
+        let mut frame = Frame::new(10, 5);
+        frame.render(Rect::new(2, 0, 8, 1), &down);
+        assert!(!down.handle(&Event::Mouse(Mouse::new(MouseKind::Click, 3, 0))));
+        assert!(down.is_open());
+        assert!(!down.handle(&Event::Key(Key::Esc)));
+        assert!(!down.is_open());
+        assert_eq!(down.value(), "b");
+        down.handle(&Event::Key(Key::Char(' ')));
+        down.focus(false);
+        assert!(!down.is_open(), "losing the focus closes it");
     }
 
     #[test]
