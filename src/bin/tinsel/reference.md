@@ -3893,6 +3893,115 @@ pub fn label(mut self, at: (f64, f64), text: impl Into<String>, color: Rgb) -> S
 Text with its first letter in the cell at `at`, drawn over the dots. Styled text is
 fine, and `color` is for what isn't styled.
 
+## Checkbox
+
+`tinsel::app::Checkbox` · struct
+
+```rust
+pub struct Checkbox
+```
+
+A box to tick, `◉ label` when ticked and `○ label` when not. Keep whether it's ticked in
+your app, and flip it with `Checkbox::handle` while it has the focus.
+
+```rust
+use tinsel::app::{Checkbox, Event, Frame, Key};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut notify = false;
+Checkbox::handle(&mut notify, &Event::Key(Key::Char(' ')));
+assert!(notify);
+
+let mut frame = Frame::new(16, 1);
+frame.render(frame.area(), Checkbox::new("email me", notify));
+assert_eq!(frame.snapshot().plain(), "◉ email me");
+```
+
+**Methods**
+
+```rust
+pub fn new(label: impl Into<String>, checked: bool) -> Self
+```
+
+A box labelled `label`, ticked or not.
+
+```rust
+pub fn focused(mut self, focused: bool) -> Self
+```
+
+Whether it has the keys, which lights it up.
+
+```rust
+pub fn handle(checked: &mut bool, event: &Event) -> bool
+```
+
+Flip `checked` on Space or Enter. Returns whether it flipped.
+
+```rust
+pub fn click(checked: &mut bool, area: Rect, event: &Event) -> bool
+```
+
+Flip `checked` on a click anywhere in `area`, where it was drawn. Returns whether it
+flipped.
+
+## Radio
+
+`tinsel::app::Radio` · struct
+
+```rust
+pub struct Radio
+```
+
+One of a few options, one to a row with the chosen one marked: `● weekly` among
+`○ daily` and `○ monthly`. Keep the chosen index in your app and move it with
+`Radio::handle` while it has the focus; ↑↓ choose as they move, as radio buttons do.
+
+```rust
+use tinsel::app::{Event, Frame, Key, Radio};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut often = 0;
+Radio::handle(&mut often, 3, &Event::Key(Key::Down));
+
+let mut frame = Frame::new(12, 3);
+frame.render(frame.area(), Radio::new(["daily", "weekly", "monthly"]).selected(often));
+assert_eq!(frame.snapshot().plain(), "○ daily\n● weekly\n○ monthly");
+```
+
+**Methods**
+
+```rust
+pub fn new<S: Into<String>>(options: impl IntoIterator<Item = S>) -> Self
+```
+
+These options, the first chosen.
+
+```rust
+pub fn selected(mut self, index: usize) -> Self
+```
+
+Which option is chosen.
+
+```rust
+pub fn focused(mut self, focused: bool) -> Self
+```
+
+Whether it has the keys, which lights up the chosen option.
+
+```rust
+pub fn handle(selected: &mut usize, len: usize, event: &Event) -> bool
+```
+
+Choose another of `len` options in response to an event: ↑↓ (or ←→, or k/j) one
+at a time, going round at the ends, Home and End to the first and last. Returns
+whether the choice changed.
+
+```rust
+pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize>
+```
+
+Which option a click at `x`, `y` lands on, for a radio drawn at `area`.
+
 ## Stopwatch
 
 `tinsel::app::Stopwatch` · struct
