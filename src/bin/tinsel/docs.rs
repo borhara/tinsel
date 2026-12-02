@@ -41,6 +41,7 @@ pub const GUIDES: &[Guide] = &[
     guide!("pictures", "Pictures"),
     guide!("testing", "Testing what you print"),
     guide!("settings", "Settings and terminals"),
+    guide!("coming-from", "Coming from other crates"),
 ];
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
