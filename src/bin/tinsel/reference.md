@@ -6495,6 +6495,203 @@ Fill(usize),
 A share of whatever's left after the fixed and percentage pieces, by weight:
 `Fill(2)` gets twice what `Fill(1)` does.
 
+## Choice
+
+`tinsel::app::Choice` · enum
+
+```rust
+pub enum Choice
+```
+
+What happened to a menu or palette: something was picked, or it was closed without.
+
+**Variants**
+
+```rust
+Picked(usize),
+```
+
+The item at this index was picked.
+
+```rust
+Dismissed,
+```
+
+Esc, or a click somewhere else: close it and carry on.
+
+## Menu
+
+`tinsel::app::Menu` · struct
+
+```rust
+pub struct Menu
+```
+
+A list that pops up over the app with its top left at a point: a context menu where
+someone right-clicked, or what drops down from a `MenuBar`. Each item can show a hint
+on the right (its key, say), be greyed out, or have a rule under it to group it with
+the ones above.
+
+Keep one in your app while it's open, draw it last, over the whole screen, and hand it
+events: ↑↓ move past what's greyed out, Enter or a click picks, and Esc or a click
+outside closes it.
+
+```rust
+use tinsel::app::{Choice, Event, Frame, Key, Menu};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut menu = Menu::new(["Copy", "Paste", "Delete"]).hint(0, "⌃C").disabled(1).rule_after(1).at(1, 0);
+let mut frame = Frame::new(16, 6);
+frame.render(frame.area(), &menu);
+assert_eq!(
+    frame.snapshot().plain(),
+    " ╭────────────╮\n │ Copy    ⌃C │\n │ Paste      │\n ├────────────┤\n │ Delete     │\n ╰────────────╯"
+);
+menu.handle(&Event::Key(Key::Down));
+assert_eq!(menu.handle(&Event::Key(Key::Enter)), Some(Choice::Picked(2)));
+```
+
+**Methods**
+
+```rust
+pub fn new<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self
+```
+
+A menu of these items, the first highlighted.
+
+```rust
+pub fn hint(mut self, index: usize, hint: impl Into<String>) -> Self
+```
+
+Text on the right of item `index`, quieter: its key, `⌃C`, or `…` for one that asks more.
+
+```rust
+pub fn disabled(mut self, index: usize) -> Self
+```
+
+Grey out item `index`: it's shown, and passed over.
+
+```rust
+pub fn rule_after(mut self, index: usize) -> Self
+```
+
+A rule under item `index`, to group it with those above.
+
+```rust
+pub fn at(mut self, x: usize, y: usize) -> Self
+```
+
+Where its top left corner goes. It's moved in to fit the screen.
+
+```rust
+pub fn place(&mut self, x: usize, y: usize)
+```
+
+Move its top left corner to `x`, `y`, as for a menu opened where someone clicked,
+and highlight its first item again.
+
+```rust
+pub fn highlighted(&self) -> usize
+```
+
+The item highlighted now.
+
+```rust
+pub fn len(&self) -> usize
+```
+
+How many items it has.
+
+```rust
+pub fn is_empty(&self) -> bool
+```
+
+Whether it has no items.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> Option<Choice>
+```
+
+Move through the menu in response to an event. Returns what was picked, if anything
+was, or `Choice::Dismissed` when it should close.
+
+## MenuBar
+
+`tinsel::app::MenuBar` · struct
+
+```rust
+pub struct MenuBar
+```
+
+A bar of menus along the top of an app: `File  Edit  View`, each opening a `Menu`
+below its title. Open one with F10, Alt and a title's first letter, or a click on it;
+←→ go between them while one's open.
+
+Draw it last, over the whole screen, so an open menu lies over the rest; it takes the
+top row. Hand it every event first: while a menu's open it takes them all.
+
+```rust
+use tinsel::app::{Event, Frame, Key, Menu, MenuBar};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut bar = MenuBar::new()
+    .menu("File", Menu::new(["New", "Open", "Quit"]))
+    .menu("Edit", Menu::new(["Undo", "Redo"]));
+bar.handle(&Event::Key(Key::Alt('e')));
+bar.handle(&Event::Key(Key::Down));
+assert_eq!(bar.handle(&Event::Key(Key::Enter)), Some((1, 1)));
+assert!(!bar.is_open());
+
+let mut frame = Frame::new(20, 1);
+frame.render(frame.area(), &bar);
+assert_eq!(frame.snapshot().plain(), " File  Edit");
+```
+
+**Methods**
+
+```rust
+pub fn new() -> Self
+```
+
+A bar with no menus yet.
+
+```rust
+pub fn menu(mut self, title: impl Into<String>, menu: Menu) -> Self
+```
+
+Add a menu with this title.
+
+```rust
+pub fn open(&self) -> Option<usize>
+```
+
+Which menu is open, if one is.
+
+```rust
+pub fn is_open(&self) -> bool
+```
+
+Whether a menu is open, and taking the keys.
+
+```rust
+pub fn close(&mut self)
+```
+
+Close whatever's open.
+
+```rust
+pub fn show(&mut self, index: usize)
+```
+
+Open menu `index`, its first item highlighted.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> Option<(usize, usize)>
+```
+
+Open, move through and pick from the menus in response to an event. Returns the
+menu and item picked, if one was. While a menu is open, every event is its.
+
 ## ParseKeyError
 
 `tinsel::app::ParseKeyError` · struct
