@@ -674,6 +674,8 @@ struct Sender {
     ascii: bool,
     /// The row the cursor was last moved to, if it has been.
     row: Option<usize>,
+    /// The screen has just been cleared, so blanks are already there to be stepped over.
+    cleared: bool,
 }
 
 impl Sender {
@@ -683,7 +685,15 @@ impl Sender {
             style: None,
             ascii: crate::glyphs::ascii(),
             row: None,
+            cleared: false,
         }
+    }
+
+    /// Clear the screen, unstyled, so blanks needn't be sent.
+    fn clear(&mut self) {
+        self.buf.push_str("\x1b[0m\x1b[2J");
+        self.style = Some(Style::default());
+        self.cleared = true;
     }
 
     /// Move the cursor to column `x` of row `y`. The start of the row below the last one
@@ -788,6 +798,18 @@ impl Sender {
             if plain(cell) {
                 let run = cells[i..].iter().take_while(|c| plain(c)).count();
                 let to_end = last && i + run == cells.len();
+                if self.cleared {
+                    if to_end {
+                        break;
+                    }
+                    if run > 3 + digits(run) {
+                        self.buf.push_str("\x1b[");
+                        push_number(&mut self.buf, run);
+                        self.buf.push('C');
+                        i += run;
+                        continue;
+                    }
+                }
                 let cost = 3 + digits(run) + if to_end { 0 } else { 3 + digits(run) };
                 if run > cost {
                     self.unshaded();
@@ -1780,6 +1802,10 @@ impl Frame {
         if self.width == 0 {
             return out.buf;
         }
+        // a screen drawn from nothing is cleared first, unless it's an inline app's rows
+        if prev.is_none() && !self.inline {
+            out.clear();
+        }
         let mut whole = Sender::new(String::new());
         for y in 0..self.height {
             let span = y * self.width..(y + 1) * self.width;
@@ -1832,11 +1858,14 @@ impl Frame {
             .iter()
             .rposition(|c| !(c.ch == ' ' && c.style.blank()))
             .map_or(0, |i| i + 1);
+        if out.cleared && end == 0 {
+            return;
+        }
         out.goto(y, 0, self.inline);
         out.cells(&row[..end], end == row.len());
         // with wrapping off, a full row leaves the cursor on its last cell, which erasing
         // to the end of the line would take with it
-        if end < row.len() {
+        if end < row.len() && !out.cleared {
             out.unshaded();
             out.buf.push_str("\x1b[K");
         }
@@ -1941,7 +1970,9 @@ mod tests {
             0,
             "\x1b[38;5;1ma\x1b[1mb\x1b[22;38;5;2mc d                    \x1b[38;5;3me",
         );
-        let sent = f.diff(None);
+        let mut before = Frame::new(40, 1);
+        before.print(before.area(), 0, &"x".repeat(40));
+        let sent = f.diff(Some(&before));
         // only bold is added; turning it off along with the colour is shorter as a reset; the
         // space between c and d keeps c's colour, since a foreground on a space is invisible
         assert!(sent.contains("a\x1b[1mb\x1b[0;32mc d"), "{sent:?}");
@@ -1949,6 +1980,10 @@ mod tests {
         assert!(sent.contains("d\x1b[20X\x1b[20C\x1b[33me"), "{sent:?}");
         // and it ends with a reset
         assert!(sent.ends_with("\x1b[0m"), "{sent:?}");
+        // from scratch, the screen is cleared first and blanks are just skipped
+        let sent = f.diff(None);
+        assert!(sent.starts_with("\x1b[0m\x1b[2J\x1b[H"), "{sent:?}");
+        assert!(sent.contains("d\x1b[20C\x1b[33me"), "{sent:?}");
     }
 
     #[test]
@@ -2330,7 +2365,11 @@ mod tests {
         let diff = f.diff(None);
         // after a full row, the next one is reached with \r\n, not a cursor position
         assert!(diff.contains("abc\r\nab"), "{diff:?}");
-        assert!(diff.ends_with("ab\x1b[K"), "{diff:?}");
+        // nothing to erase after the text on a cleared screen; an inline app's rows aren't cleared
+        assert!(diff.ends_with("ab"), "{diff:?}");
+        f.inline = true;
+        let diff = f.diff(None);
+        assert!(diff.ends_with("abc\r\nab\x1b[K"), "{diff:?}");
     }
 
     #[test]
