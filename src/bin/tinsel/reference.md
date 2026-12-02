@@ -6981,6 +6981,85 @@ pub fn items(page: usize, per_page: usize, len: usize) -> Range<usize>
 The items on page `page` of `len` items, `per_page` to a page, to slice the list with.
 Past the last page, the range is empty.
 
+## Palette
+
+`tinsel::app::Palette` · struct
+
+```rust
+pub struct Palette
+```
+
+Everything an app can do in one list, found by typing a few letters of it, the best
+match first: the box that opens over editors with Ctrl-Shift-P or Ctrl-K. Each item can
+show a hint on the right, its key say, so the palette teaches the keys as it's used.
+
+Open it from your app's `event` (with `reset`, so
+it starts empty), draw it last over the whole screen, and hand it every event while it's
+open. ↑↓ move, Enter or a click picks, Esc or a click outside closes it.
+
+```rust
+use tinsel::app::{Choice, Event, Frame, Key, Palette};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let mut palette = Palette::new(["Open file", "Save", "Split pane", "Quit"]).hint(1, "⌃S");
+for c in "spl".chars() {
+    palette.handle(&Event::Key(Key::Char(c)));
+}
+assert_eq!(palette.handle(&Event::Key(Key::Enter)), Some(Choice::Picked(2)));
+
+palette.reset();
+let mut frame = Frame::new(30, 8);
+frame.render(frame.area(), &palette);
+let shown = frame.snapshot().plain();
+assert_eq!(shown.lines().nth(3), Some("  │ › Open file            │"));
+assert_eq!(shown.lines().nth(4), Some("  │   Save              ⌃S │"));
+```
+
+**Methods**
+
+```rust
+pub fn new<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self
+```
+
+A palette of these items, in the order they're shown before anything's typed.
+
+```rust
+pub fn hint(mut self, index: usize, hint: impl Into<String>) -> Self
+```
+
+Text on the right of item `index`, quieter: its key, as `Key::symbol` writes it.
+
+```rust
+pub fn placeholder(mut self, text: impl Into<String>) -> Self
+```
+
+The quiet text in the box before anything's typed: "type to search" unless set.
+
+```rust
+pub fn reset(&mut self)
+```
+
+Empty the box and go back to the top, for opening it again.
+
+```rust
+pub fn query(&self) -> String
+```
+
+What's been typed.
+
+```rust
+pub fn selected(&self) -> Option<usize>
+```
+
+The item the cursor is on, if anything matches.
+
+```rust
+pub fn handle(&mut self, event: &Event) -> Option<Choice>
+```
+
+Search, move and pick in response to an event. Returns the item picked, if one was,
+or `Choice::Dismissed` when it should close.
+
 ## Scroll
 
 `tinsel::app::Scroll` · struct
