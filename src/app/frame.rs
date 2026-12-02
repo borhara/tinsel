@@ -1802,9 +1802,27 @@ impl Frame {
         if self.width == 0 {
             return out.buf;
         }
-        // a screen drawn from nothing is cleared first, unless it's an inline app's rows
+        // a fresh screen is cleared first (except an inline app's rows), then sent one style
+        // at a time when that's shorter than row by row
         if prev.is_none() && !self.inline {
             out.clear();
+            let mut by_style = Sender::new(String::new());
+            by_style.style = out.style;
+            by_style.cleared = true;
+            self.send_by_style(&mut by_style);
+            let start = out.buf.len();
+            for y in 0..self.height {
+                self.send_whole_row(y, &mut out);
+            }
+            if by_style.buf.len() < out.buf.len() - start {
+                out.buf.truncate(start);
+                out.buf.push_str(&by_style.buf);
+                out.style = by_style.style;
+            }
+            if out.style.is_some_and(|s| s != Style::default()) {
+                out.buf.push_str("\x1b[0m");
+            }
+            return out.buf;
         }
         let mut whole = Sender::new(String::new());
         for y in 0..self.height {
@@ -1869,6 +1887,88 @@ impl Frame {
             out.unshaded();
             out.buf.push_str("\x1b[K");
         }
+    }
+
+    /// Every cell that isn't blank onto a cleared screen, a style at a time rather than a row
+    /// at a time: all of one style, moving the cursor over whatever isn't, then the next. A
+    /// screen whose borders, text and highlights take turns along every row changes style a
+    /// few times a row that way, and each change costs more than a move.
+    fn send_by_style(&self, out: &mut Sender) {
+        // gaps of up to this many spaces within one style are written rather than skipped
+        const GAP: usize = 3;
+        let plain = |c: &Cell| c.ch == ' ' && c.marks[0] == '\0' && c.style.blank();
+        let mut styles: Vec<Style> = Vec::new();
+        // (index into `styles`, row, start column, end column)
+        let mut runs: Vec<(usize, usize, usize, usize)> = Vec::new();
+        for y in 0..self.height {
+            let row = &self.cells[y * self.width..(y + 1) * self.width];
+            let mut x = 0;
+            while x < row.len() {
+                if plain(&row[x]) || row[x].ch == '\0' {
+                    x += 1;
+                    continue;
+                }
+                let style = row[x].style;
+                let start = x;
+                let mut end = x + 1;
+                loop {
+                    while end < row.len() && (row[end].ch == '\0' || row[end].style == style && !plain(&row[end])) {
+                        end += 1;
+                    }
+                    // a space only counts as this style's when the style has no background
+                    if !style.blank() {
+                        break;
+                    }
+                    let gap = row[end..].iter().take(GAP + 1).take_while(|c| plain(c)).count();
+                    if gap > GAP || end + gap >= row.len() || row[end + gap].style != style {
+                        break;
+                    }
+                    end += gap;
+                }
+                let which = match styles.iter().rposition(|&s| s == style) {
+                    Some(i) => i,
+                    None => {
+                        styles.push(style);
+                        styles.len() - 1
+                    }
+                };
+                runs.push((which, y, start, end));
+                x = end;
+            }
+        }
+        // in order of each style's first appearance, then top to bottom
+        runs.sort_by_key(|r| r.0);
+        // where the cursor is. After writing the last column it stays put, so its column is unknown
+        let (mut at_row, mut at_x): (Option<usize>, Option<usize>) = (None, None);
+        for (which, y, start, end) in runs {
+            let jump = 4 + digits(y + 1) + digits(start + 1);
+            let step = |n: usize| if n == 0 { 0 } else { 3 + digits(n) };
+            match (at_row, at_x) {
+                (Some(r), Some(x)) if r == y && start >= x && step(start - x) < jump => {
+                    if start > x {
+                        out.buf.push_str("\x1b[");
+                        push_number(&mut out.buf, start - x);
+                        out.buf.push('C');
+                    }
+                }
+                (Some(r), _) if r < y && 2 * (y - r) + step(start) < jump => {
+                    for _ in r..y {
+                        out.buf.push_str("\r\n");
+                    }
+                    if start > 0 {
+                        out.buf.push_str("\x1b[");
+                        push_number(&mut out.buf, start);
+                        out.buf.push('C');
+                    }
+                }
+                _ => goto(&mut out.buf, y, start, false),
+            }
+            out.restyle(styles[which]);
+            out.cells(&self.cells[y * self.width + start..y * self.width + end], false);
+            at_row = Some(y);
+            at_x = (end < self.width).then_some(end);
+        }
+        out.row = None;
     }
 
     /// Send just the runs of row `y` that differ from `before`. Runs a few cells apart are
@@ -2355,6 +2455,32 @@ mod tests {
         f.clear(Rect::new(15, 2, 5, 1));
         f.render(Rect::new(12, 0, 5, 5), super::super::Panel::new("gone"));
         assert_eq!(f.snapshot().plain(), "\n\n");
+    }
+
+    #[test]
+    fn a_screen_drawn_from_nothing_is_sent_a_style_at_a_time_when_thats_shorter() {
+        let mut f = Frame::new(30, 6);
+        for y in 0..6 {
+            f.print(
+                f.area(),
+                y,
+                "\x1b[38;2;1;2;3m│\x1b[38;2;4;5;6m text  here \x1b[38;2;1;2;3m│",
+            );
+        }
+        let sent = f.diff(None);
+        // each colour is sent once and its cells reached by cursor moves, not three changes per row
+        assert_eq!(sent.matches("38;2;1;2;3").count(), 1, "{sent:?}");
+        assert_eq!(sent.matches("38;2;4;5;6").count(), 1, "{sent:?}");
+        // spaces inside a run of text are written; the ones around it are skipped
+        assert!(sent.contains("text  here"), "{sent:?}");
+        // one row with one colour change: row by row is just as short, so it's used
+        let mut f = Frame::new(30, 1);
+        f.print(f.area(), 0, "\x1b[31mab\x1b[32mcd");
+        assert!(
+            f.diff(None).ends_with("\x1b[H\x1b[31mab\x1b[32mcd\x1b[0m"),
+            "{:?}",
+            f.diff(None)
+        );
     }
 
     #[test]
