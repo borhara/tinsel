@@ -398,7 +398,10 @@ pub struct Frame {
 /// prompt counted from the spot saved as an inline app started.
 fn goto(out: &mut String, y: usize, x: usize, inline: bool) {
     if !inline {
-        let _ = write!(out, "\x1b[{};{}H", y + 1, x + 1);
+        match (y, x) {
+            (0, 0) => out.push_str("\x1b[H"),
+            _ => _ = write!(out, "\x1b[{};{}H", y + 1, x + 1),
+        }
         return;
     }
     out.push_str("\x1b8");
