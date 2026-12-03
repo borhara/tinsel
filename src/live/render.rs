@@ -92,15 +92,6 @@ pub(super) fn render(s: &Shared, now: Instant, width: usize, settled: bool) -> V
     lines
 }
 
-/// Text for a single row: line breaks in it become spaces.
-pub(crate) fn one_row(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.contains(['\n', '\r']) {
-        text.replace("\r\n", " ").replace(['\n', '\r'], " ").into()
-    } else {
-        text.into()
-    }
-}
-
 /// A step, then its sub-steps unless they've all quietly succeeded.
 pub(super) fn walk(s: &Shared, idx: usize, frame: &Frame, out: &mut Vec<String>) {
     let step = &s.steps[idx];

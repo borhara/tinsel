@@ -12,6 +12,7 @@ use crate::history::{self, History};
 use crate::output::{self, Val};
 use crate::style::palette::{AMBER, MUTED, RED, ROSE, SOFT, TEXT};
 use crate::style::{Line, Rgb, mix, paint};
+use crate::text::one_row;
 use crate::watch::{Focus, Watch};
 use crate::widgets::{self, BarStyle, Card, Spinner};
 use crate::{format, notify, term};
@@ -23,7 +24,6 @@ mod tests;
 mod timeline;
 
 pub use self::command::*;
-pub(crate) use self::render::one_row;
 use self::{render::*, timeline::*};
 
 const MAX_WIDTH: usize = 76;

@@ -165,6 +165,15 @@ fn is_zero_width(c: char) -> bool {
     (c as u32) >= 0x300 && in_table(tables::ZERO, c)
 }
 
+/// Text for a single row: line breaks in it become spaces.
+pub(crate) fn one_row(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains(['\n', '\r']) {
+        text.replace("\r\n", " ").replace(['\n', '\r'], " ").into()
+    } else {
+        text.into()
+    }
+}
+
 /// The text with every terminal escape (colours, cursor moves, hyperlinks) removed.
 pub fn strip_ansi(s: &str) -> String {
     tokens(s)

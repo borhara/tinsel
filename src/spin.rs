@@ -7,10 +7,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::display::{self, lock};
-use crate::live::one_row;
 use crate::output::{self, Val};
 use crate::style::palette::{MUTED, RED, ROSE, SOFT, TEXT};
 use crate::style::{Rgb, mix, paint};
+use crate::text::one_row;
 use crate::widgets::{BarStyle, Spinner, shimmer};
 use crate::{format, term, text};
 
