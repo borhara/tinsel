@@ -27,6 +27,12 @@ steps:
     command: cargo clippy --all-targets
   - name: clippy with the image decoder
     command: cargo clippy --all-targets --features decode
+  - name: clippy with each feature on its own, and none
+    command: |
+      cargo clippy --lib --no-default-features
+      for feature in app cli image live prompt; do
+        cargo clippy --lib --no-default-features --features "$feature"
+      done
   - name: test
     command: cargo test --all-targets
   - name: test with the image decoder

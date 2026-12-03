@@ -97,12 +97,26 @@
 #![warn(clippy::missing_errors_doc)]
 // with a feature off, helpers only it used become dead code; the full build still checks them
 #![cfg_attr(
-    not(all(feature = "cli", feature = "image", feature = "live", feature = "prompt")),
+    not(all(
+        feature = "app",
+        feature = "cli",
+        feature = "image",
+        feature = "live",
+        feature = "prompt"
+    )),
     allow(dead_code, unused_imports)
 )]
 
+#[cfg(feature = "app")]
 pub mod anim;
+#[cfg(feature = "app")]
 pub mod app;
+/// The keys that [`prompt::script`](crate::prompt::script) takes. The rest of apps comes with
+/// the `app` feature.
+#[cfg(all(feature = "prompt", not(feature = "app")))]
+pub mod app {
+    pub use crate::keys::{Key, Mods, NamedKey};
+}
 mod block;
 mod chart;
 #[cfg(feature = "cli")]

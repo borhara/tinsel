@@ -137,6 +137,7 @@ impl Block {
     /// let page = tinsel::pairs(&[("url", "https://example.com/?a=1&b=2")]).html();
     /// assert!(page.contains("a=1&amp;b=2"));
     /// ```
+    #[cfg(feature = "app")]
     pub fn html(&self) -> String {
         self.frame().html()
     }
@@ -148,11 +149,13 @@ impl Block {
     /// let pre = tinsel::Block::from(vec!["<b>".to_string()]).html_pre();
     /// assert!(pre.ends_with("&lt;b&gt;</pre>"));
     /// ```
+    #[cfg(feature = "app")]
     pub fn html_pre(&self) -> String {
         self.frame().html_pre()
     }
 
     /// The block drawn into a frame just big enough for it.
+    #[cfg(feature = "app")]
     fn frame(&self) -> crate::app::Frame {
         let width = self.lines.iter().map(|l| crate::text::width(l)).max().unwrap_or(0);
         let mut frame = crate::app::Frame::new(width, self.len());

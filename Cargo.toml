@@ -20,7 +20,9 @@ exclude = ["/.tangled", "/bench", "/docs", "/scripts", "demo.tape", "demo.gif", 
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinsel_bench)"] }
 
 [features]
-default = ["cli", "image", "live", "prompt"]
+default = ["app", "cli", "image", "live", "prompt"]
+# full-screen and inline apps: tinsel::app, its widgets, and tinsel::anim
+app = []
 # argument parsing: Cli, its help and errors, and shell completions
 cli = []
 # pictures in the terminal (kitty and iTerm2), shown on their own or in apps
@@ -32,7 +34,13 @@ prompt = []
 # decoding JPEG and GIF, so kitty can show them as well as PNG
 decode = ["image"]
 # full-screen apps on a web page, built for wasm: see src/web.rs
-web = []
+web = ["app"]
+
+# the tinsel command: demos, docs and doctor, which show everything
+[[bin]]
+name = "tinsel"
+path = "src/bin/tinsel/main.rs"
+required-features = ["app", "cli", "image", "live", "prompt"]
 
 # tinsel docs on a web page, the one at tinsel.shiv.mov
 [[example]]

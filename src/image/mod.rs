@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 #[cfg(feature = "decode")]
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(feature = "app")]
 use crate::app::Rect;
 
 #[cfg(feature = "decode")]
@@ -480,6 +481,7 @@ fn support_in(var: impl Fn(&str) -> Option<String>) -> Support {
 
 /// Where in `area` an image `width` by `height` pixels goes, given a cell's size in pixels:
 /// as big as fits without stretching it or making it bigger than it is, in the middle.
+#[cfg(feature = "app")]
 pub(crate) fn fit((width, height): (u32, u32), (cell_w, cell_h): (u32, u32), area: Rect) -> Rect {
     let (cell_w, cell_h) = (f64::from(cell_w.max(1)), f64::from(cell_h.max(1)));
     let room = (area.width as f64 * cell_w, area.height as f64 * cell_h);
@@ -495,6 +497,7 @@ pub(crate) fn fit((width, height): (u32, u32), (cell_w, cell_h): (u32, u32), are
 }
 
 /// What the run loop knows of the pictures on screen, to send only what changed.
+#[cfg(feature = "app")]
 #[derive(Default)]
 pub(crate) struct Shown {
     placed: Vec<(Rect, u32)>,
@@ -508,6 +511,7 @@ static ANY_SENT: AtomicBool = AtomicBool::new(false);
 // how many times the screen's been left with pictures on it, after which kitty has none
 static LEFT: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(feature = "app")]
 impl Shown {
     /// What to send before a frame: nothing, unless the screen was drawn afresh (`redrawn`),
     /// when kitty's pictures are taken off it to go back where the frame wants them. After
