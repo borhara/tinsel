@@ -1,7 +1,7 @@
 //! A month to move through a day, a week or a month at a time.
 
 use super::{Event, Frame, Key, Keymap, Rect, Widget};
-use crate::prompt::Date;
+use crate::date::Date;
 use crate::style::Rgb;
 
 /// A month laid out Monday to Sunday, as [`prompt::date`](crate::prompt::date) shows it: the
@@ -93,7 +93,7 @@ impl Calendar {
 impl Widget for Calendar {
     fn render(&self, area: Rect, frame: &mut Frame) {
         let today = self.today.unwrap_or_else(Date::today);
-        for (y, line) in crate::prompt::month(self.at, today, "", &self.marks)
+        for (y, line) in crate::date::month(self.at, today, "", &self.marks)
             .iter()
             .enumerate()
             .take(area.height)

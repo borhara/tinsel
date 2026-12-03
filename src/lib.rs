@@ -103,6 +103,7 @@ mod chart;
 #[cfg(feature = "cli")]
 mod cli;
 pub mod clipboard;
+mod date;
 mod display;
 mod doctor;
 pub mod format;

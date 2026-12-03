@@ -9423,7 +9423,7 @@ if let Err(prompt::Error::Cancelled) = prompt::input("Project name", None) {
 pub struct Date
 ```
 
-A calendar date, as returned by `date`. Shown and parsed as `YYYY-MM-DD`.
+A calendar date, as returned by `prompt::date`. Shown and parsed as `YYYY-MM-DD`.
 
 Always a day that exists: make one with `Date::new`, which turns down a 13th month or a
 February 30th, or parse one from text.
