@@ -120,17 +120,8 @@ pub fn doctor() -> Block {
     };
     rows.push(("ambiguous width", wide.into(), crate::glyphs::ambiguous_why()));
 
-    let pictures = match crate::image::support() {
-        crate::image::Support::Yes(crate::image::Protocol::Kitty) => "kitty graphics",
-        crate::image::Support::Yes(crate::image::Protocol::Iterm) => "iTerm2 images",
-        _ => "none",
-    };
-    let images_env = env("TINSEL_IMAGES").filter(|v| matches!(v.as_str(), "kitty" | "iterm" | "none"));
-    let why = match images_env {
-        Some(v) => format!("TINSEL_IMAGES={v}"),
-        None => "from TERM, TERM_PROGRAM and TMUX".into(),
-    };
-    rows.push(("pictures", pictures.into(), why));
+    #[cfg(feature = "image")]
+    rows.push(pictures());
 
     let (focus, why) = crate::watch::why();
     rows.push(("focus", on_off(focus), why));
@@ -147,6 +138,24 @@ pub fn doctor() -> Block {
 
 /// Every environment variable, read so that one that isn't valid UTF-8 shows with
 /// replacement characters instead of stopping the program.
+/// How pictures would be shown here, and why.
+#[cfg(feature = "image")]
+fn pictures() -> (&'static str, String, String) {
+    let pictures = match crate::image::support() {
+        crate::image::Support::Yes(crate::image::Protocol::Kitty) => "kitty graphics",
+        crate::image::Support::Yes(crate::image::Protocol::Iterm) => "iTerm2 images",
+        _ => "none",
+    };
+    let images_env = std::env::var("TINSEL_IMAGES")
+        .ok()
+        .filter(|v| matches!(v.as_str(), "kitty" | "iterm" | "none"));
+    let why = match images_env {
+        Some(v) => format!("TINSEL_IMAGES={v}"),
+        None => "from TERM, TERM_PROGRAM and TMUX".into(),
+    };
+    ("pictures", pictures.into(), why)
+}
+
 fn env_vars() -> Vec<(String, String)> {
     std::env::vars_os()
         .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))

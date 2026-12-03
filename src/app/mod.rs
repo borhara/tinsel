@@ -366,13 +366,30 @@ fn run_app_in(app: &mut dyn App, inline: Option<usize>) -> io::Result<()> {
     }
 }
 
+/// The pictures on screen, as far as the loop knows: nothing, without the image feature.
+#[cfg(feature = "image")]
+type Pictures = crate::image::Shown;
+#[cfg(not(feature = "image"))]
+type Pictures = NoPictures;
+
+#[cfg(not(feature = "image"))]
+#[derive(Default)]
+struct NoPictures;
+
+/// The cells that changed since `shown`, without pictures to place.
+#[cfg(not(feature = "image"))]
+fn pictures_and_cells(frame: &Frame, shown: Option<&Frame>, _: &mut Pictures, _: bool) -> (String, String) {
+    (frame.diff(shown), String::new())
+}
+
 /// The cells that changed since `shown`, and the escapes that put `frame`'s pictures where
 /// they go, if any moved. iTerm2's pictures are part of the cells, so when they move every
 /// cell is drawn again, clearing the old ones.
+#[cfg(feature = "image")]
 fn pictures_and_cells(
     frame: &Frame,
     shown: Option<&Frame>,
-    pictures: &mut crate::image::Shown,
+    pictures: &mut Pictures,
     redrawn: bool,
 ) -> (String, String) {
     use crate::image::{Protocol, Support};
@@ -458,7 +475,7 @@ fn drive(
     // whether the window's colour has been sent again once things settled after starting
     let mut settled = false;
     let mut moving = false;
-    let mut pictures = crate::image::Shown::default();
+    let mut pictures = Pictures::default();
     loop {
         let mut redrawn = false;
         // some terminals (iTerm among them) can keep their old margin colour through the
@@ -1145,6 +1162,7 @@ fn leave_screen() {
         let mut out = io::stdout();
         match INLINE.load(Ordering::SeqCst) {
             0 => {
+                #[cfg(feature = "image")]
                 let _ = out.write_all(crate::image::leaving().as_bytes());
                 let _ = out.write_all(LEAVE.as_bytes());
             }
@@ -1419,6 +1437,7 @@ pub(crate) mod tests {
         assert!(out.contains("seen 1") && out.starts_with("\x1b[?2026h"), "{out:?}");
     }
 
+    #[cfg(feature = "image")]
     #[test]
     fn pictures_are_sent_once_placed_and_taken_away() {
         use crate::image::{Image, Protocol, Support, with_support};

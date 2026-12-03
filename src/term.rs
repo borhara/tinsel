@@ -382,7 +382,7 @@ fn ioctl_size() -> Option<(usize, usize)> {
 }
 
 /// How big one cell of the terminal is in pixels, where it says.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "image", any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn cell_pixels() -> Option<(u32, u32)> {
     let (cols, rows, (x, y)) = ioctl_size_on(crate::output::fd())?;
     if cols == 0 || rows == 0 {
@@ -393,7 +393,7 @@ pub(crate) fn cell_pixels() -> Option<(u32, u32)> {
     (cell.0 > 0 && cell.1 > 0).then_some(cell)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(feature = "image", not(any(target_os = "macos", target_os = "linux"))))]
 pub(crate) fn cell_pixels() -> Option<(u32, u32)> {
     None
 }

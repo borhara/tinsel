@@ -110,6 +110,7 @@ mod glyphs;
 mod help;
 pub mod highlight;
 mod history;
+#[cfg(feature = "image")]
 pub mod image;
 mod json;
 mod layout;

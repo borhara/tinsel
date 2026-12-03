@@ -388,6 +388,7 @@ pub struct Frame {
     cursor_color: Option<Rgb>,
     window_color: Option<Rgb>,
     background: Ink,
+    #[cfg(feature = "image")]
     images: Vec<(Rect, crate::image::Image)>,
     /// Drawn below the prompt by [`run_inline`](super::run_inline) rather than on a screen of
     /// its own: rows are counted from where the app's rows begin, saved with `ESC 7`.
@@ -869,6 +870,7 @@ impl Frame {
             cursor_color: None,
             window_color: None,
             background: Ink::Default,
+            #[cfg(feature = "image")]
             images: Vec::new(),
             inline: false,
         }
@@ -894,11 +896,13 @@ impl Frame {
     /// it is, in the middle, if the terminal can show it at full resolution; see
     /// [`image::support`](crate::image::support). It sits above the text, so nothing should
     /// be drawn under it that's meant to be seen.
+    #[cfg(feature = "image")]
     pub fn image(&mut self, area: Rect, image: &crate::image::Image) {
         self.images.push((area, image.clone()));
     }
 
     /// The images this frame shows, and the areas they were given.
+    #[cfg(feature = "image")]
     pub fn images(&self) -> &[(Rect, crate::image::Image)] {
         &self.images
     }
