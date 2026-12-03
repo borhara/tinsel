@@ -20,9 +20,11 @@ exclude = ["/.tangled", "/bench", "/docs", "/scripts", "demo.tape", "demo.gif", 
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinsel_bench)"] }
 
 [features]
-default = ["image"]
+default = ["image", "live"]
 # pictures in the terminal (kitty and iTerm2), shown on their own or in apps
 image = []
+# live step lists (Live), with step timing history, notifications and focus tracking
+live = []
 # decoding JPEG and GIF, so kitty can show them as well as PNG
 decode = ["image"]
 # full-screen apps on a web page, built for wasm: see src/web.rs

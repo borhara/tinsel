@@ -20,6 +20,7 @@ pub fn width() -> usize {
 /// Rows in the terminal tinsel draws on, falling back to `$LINES`, then 24.
 /// Whether a switch like `TINSEL_NO_FOCUS` is on: set to anything, as long as it isn't
 /// empty, the way `NO_COLOR` is read.
+#[cfg(feature = "live")]
 pub(crate) fn env_flag(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty())
 }
@@ -205,8 +206,10 @@ impl Keyboard {
 }
 
 /// Stdin read through [`read_some`], so reads give up after 0.1s everywhere.
+#[cfg(feature = "live")]
 pub(crate) struct TimedStdin;
 
+#[cfg(feature = "live")]
 impl Read for TimedStdin {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         read_some(buf)
@@ -743,12 +746,14 @@ mod win {
 /// stdin reach the shell afterwards. Best effort: Linux 6.2 and later refuse TIOCSTI unless
 /// `dev.tty.legacy_tiocsti` is set, and then the keys are lost; nothing else can put them back.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(feature = "live")]
 pub(crate) fn push_back_input(bytes: &[u8]) {
     push_back_to(0, bytes);
 }
 
 /// [`push_back_input`], to the terminal open as `fd`.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(feature = "live")]
 fn push_back_to(fd: i32, bytes: &[u8]) {
     #[cfg(target_os = "macos")]
     const TIOCSTI: std::ffi::c_ulong = 0x8001_7472;
@@ -763,11 +768,13 @@ fn push_back_to(fd: i32, bytes: &[u8]) {
 }
 
 #[cfg(windows)]
+#[cfg(feature = "live")]
 pub(crate) fn push_back_input(bytes: &[u8]) {
     win::push_back(&String::from_utf8_lossy(bytes));
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(feature = "live")]
 pub(crate) fn push_back_input(_: &[u8]) {}
 
 // MARK: - Ctrl-C

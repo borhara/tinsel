@@ -123,15 +123,8 @@ pub fn doctor() -> Block {
     #[cfg(feature = "image")]
     rows.push(pictures());
 
-    let (focus, why) = crate::watch::why();
-    rows.push(("focus", on_off(focus), why));
-    let (history, why) = crate::history::why();
-    rows.push(("history", on_off(history), why));
-    rows.push((
-        "notifications",
-        crate::notify::how().into(),
-        "from TERM and TERM_PROGRAM, when drawing on a terminal".into(),
-    ));
+    #[cfg(feature = "live")]
+    rows.extend(live());
 
     report(&rows, &problems(&env_vars()))
 }
@@ -154,6 +147,22 @@ fn pictures() -> (&'static str, String, String) {
         None => "from TERM, TERM_PROGRAM and TMUX".into(),
     };
     ("pictures", pictures.into(), why)
+}
+
+/// How live displays would watch for focus, remember step times and notify, and why.
+#[cfg(feature = "live")]
+fn live() -> [(&'static str, String, String); 3] {
+    let (focus, focus_why) = crate::watch::why();
+    let (history, history_why) = crate::history::why();
+    [
+        ("focus", on_off(focus), focus_why),
+        ("history", on_off(history), history_why),
+        (
+            "notifications",
+            crate::notify::how().into(),
+            "from TERM and TERM_PROGRAM, when drawing on a terminal".into(),
+        ),
+    ]
 }
 
 fn env_vars() -> Vec<(String, String)> {
@@ -190,6 +199,7 @@ fn report(rows: &[(&str, String, String)], problems: &[String]) -> Block {
     block
 }
 
+#[cfg(feature = "live")]
 fn on_off(on: bool) -> String {
     if on { "on" } else { "off" }.into()
 }

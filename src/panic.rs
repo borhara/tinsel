@@ -55,12 +55,20 @@ fn ends_the_program(thread: Option<&str>) -> bool {
     cfg!(panic = "abort") || thread == Some("main")
 }
 
+/// Stop every live display, saying whether there were any.
+fn abandon_live() -> bool {
+    #[cfg(feature = "live")]
+    return crate::live::abandon_all();
+    #[cfg(not(feature = "live"))]
+    false
+}
+
 fn hook(info: &PanicHookInfo<'_>) {
     let thread = std::thread::current();
     let fatal = ends_the_program(thread.name());
     // displays are only stopped for a panic that ends the program; any other one is reported
     // above them, and they carry on
-    let interrupted = fatal && (crate::live::abandon_all() | crate::region::abandon_all());
+    let interrupted = fatal && (abandon_live() | crate::region::abandon_all());
     // with panic = "abort", no destructors run, so nothing else will put the terminal back
     cfg!(panic = "abort").then(crate::term::restore_saved_terminal);
 

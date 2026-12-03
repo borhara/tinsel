@@ -109,14 +109,17 @@ mod fps;
 mod glyphs;
 mod help;
 pub mod highlight;
+#[cfg(feature = "live")]
 mod history;
 #[cfg(feature = "image")]
 pub mod image;
 mod json;
 mod layout;
+#[cfg(feature = "live")]
 mod live;
 pub mod markdown;
 mod message;
+#[cfg(feature = "live")]
 mod notify;
 mod output;
 mod panic;
@@ -130,6 +133,7 @@ mod table;
 mod term;
 pub mod text;
 mod tree;
+#[cfg(feature = "live")]
 mod watch;
 #[cfg(feature = "web")]
 pub mod web;
@@ -143,12 +147,15 @@ pub use fps::{fps, set_fps};
 pub use glyphs::{Glyphs, ambiguous_wide, glyphs, set_ambiguous_wide, set_glyphs, with_ambiguous_wide, with_glyphs};
 pub use help::Help;
 pub use highlight::Lang;
+#[cfg(feature = "live")]
 pub use history::set_history;
 pub use json::{JsonError, json};
 pub use layout::{Code, badge, columns, diff, link, pairs};
+#[cfg(feature = "live")]
 pub use live::{Live, RunError, RunErrorKind, Step, StepCommand};
 pub use markdown::markdown;
 pub use message::{Callout, Report, Tone, callout, counter, error, hint, info, rule, success, title, warn};
+#[cfg(feature = "live")]
 pub use notify::notify;
 pub use output::{Output, Target, capture, output, set_output, set_target, target, with_output, with_target};
 pub use panic::install_panic_hook;
@@ -162,6 +169,7 @@ pub use table::{Align, Border, Table};
 pub use term::width as terminal_width;
 pub use term::{CtrlC, set_ctrl_c};
 pub use tree::Tree;
+#[cfg(feature = "live")]
 pub use watch::set_focus;
 pub use widgets::{BarStyle, Card, Label, Spinner, SpinnerFrames, bar, waveform};
 
@@ -181,6 +189,7 @@ pub use widgets::{BarStyle, Card, Label, Spinner, SpinnerFrames, bar, waveform};
 ///   Build     ▃▃▄▃▃▄▃█      41.2s   1m12s   74% slower
 ///   Upload    ▅▄▅▅▄▅▅▄       8.1s    7.9s   steady
 /// ```
+#[cfg(feature = "live")]
 pub fn timings(app: Option<&str>) -> Block {
     history::report(app)
 }
@@ -188,9 +197,11 @@ pub fn timings(app: Option<&str>) -> Block {
 /// The things most CLIs reach for, in one import: `use tinsel::prelude::*;`
 pub mod prelude {
     pub use crate::{
-        Block, Callout, Card, Code, Live, Progress, ProgressIterator, Report, Spinner, Step, Table, Tone, Tree, badge,
-        callout, error, hint, info, pairs, palette, prompt, rule, spin, success, title, try_spin, warn,
+        Block, Callout, Card, Code, Progress, ProgressIterator, Report, Spinner, Table, Tone, Tree, badge, callout,
+        error, hint, info, pairs, palette, prompt, rule, spin, success, title, try_spin, warn,
     };
+    #[cfg(feature = "live")]
+    pub use crate::{Live, Step};
 }
 
 /// The README's examples, compiled and run as doc tests so they keep up with the code. The
