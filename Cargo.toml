@@ -20,13 +20,15 @@ exclude = ["/.tangled", "/bench", "/docs", "/scripts", "demo.tape", "demo.gif", 
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinsel_bench)"] }
 
 [features]
-default = ["cli", "image", "live"]
+default = ["cli", "image", "live", "prompt"]
 # argument parsing: Cli, its help and errors, and shell completions
 cli = []
 # pictures in the terminal (kitty and iTerm2), shown on their own or in apps
 image = []
 # live step lists (Live), with step timing history, notifications and focus tracking
 live = []
+# prompts: input, confirm, select, date, forms and the rest of tinsel::prompt
+prompt = []
 # decoding JPEG and GIF, so kitty can show them as well as PNG
 decode = ["image"]
 # full-screen apps on a web page, built for wasm: see src/web.rs

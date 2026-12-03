@@ -47,7 +47,7 @@ impl Keys {
     ///
     /// An I/O error when there's no terminal on stdin, or it can't be put into raw mode.
     pub fn open() -> io::Result<Keys> {
-        let raw = if crate::prompt::scripted() {
+        let raw = if scripted() {
             None
         } else {
             Some(term::RawMode::enter()?)
@@ -68,7 +68,7 @@ impl Keys {
     /// An I/O error once the terminal has gone.
     pub fn next(&mut self, timeout: Duration) -> io::Result<Option<Key>> {
         if self.raw.is_none() {
-            return Ok(crate::prompt::next_scripted());
+            return Ok(next_scripted());
         }
         let deadline = Instant::now() + timeout;
         loop {
@@ -100,10 +100,27 @@ impl Keys {
     }
 }
 
+/// Whether keys come from a [`prompt::script`](crate::prompt::script) on this thread.
+fn scripted() -> bool {
+    #[cfg(feature = "prompt")]
+    return crate::prompt::scripted();
+    #[cfg(not(feature = "prompt"))]
+    false
+}
+
+/// The running script's next key, if there's one left.
+fn next_scripted() -> Option<Key> {
+    #[cfg(feature = "prompt")]
+    return crate::prompt::next_scripted();
+    #[cfg(not(feature = "prompt"))]
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(feature = "prompt")]
     #[test]
     fn keys_come_from_a_script_and_then_stop() {
         let _script = crate::prompt::script([Key::Char('r'), Key::Ctrl('c')]);

@@ -95,6 +95,11 @@
 #![warn(missing_docs)]
 #![warn(clippy::return_self_not_must_use)]
 #![warn(clippy::missing_errors_doc)]
+// with a feature off, helpers only it used become dead code; the full build still checks them
+#![cfg_attr(
+    not(all(feature = "cli", feature = "image", feature = "live", feature = "prompt")),
+    allow(dead_code, unused_imports)
+)]
 
 pub mod anim;
 pub mod app;
@@ -129,6 +134,7 @@ mod output;
 mod panic;
 #[cfg(test)]
 mod processes;
+#[cfg(feature = "prompt")]
 pub mod prompt;
 mod region;
 mod spin;
@@ -202,9 +208,11 @@ pub fn timings(app: Option<&str>) -> Block {
 
 /// The things most CLIs reach for, in one import: `use tinsel::prelude::*;`
 pub mod prelude {
+    #[cfg(feature = "prompt")]
+    pub use crate::prompt;
     pub use crate::{
         Block, Callout, Card, Code, Progress, ProgressIterator, Report, Spinner, Table, Tone, Tree, badge, callout,
-        error, hint, info, pairs, palette, prompt, rule, spin, success, title, try_spin, warn,
+        error, hint, info, pairs, palette, rule, spin, success, title, try_spin, warn,
     };
     #[cfg(feature = "live")]
     pub use crate::{Live, Step};
