@@ -174,6 +174,17 @@ mod local {
     }
 }
 
+/// "whole number" or "number", from the type's name.
+pub(crate) fn kind_of_number(name: &str) -> &'static str {
+    if name.starts_with('u') {
+        "whole number of 0 or more"
+    } else if name.starts_with('i') {
+        "whole number"
+    } else {
+        "number"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

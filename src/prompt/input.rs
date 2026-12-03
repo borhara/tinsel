@@ -694,10 +694,12 @@ where
     T: FromStr + fmt::Display,
 {
     let mut q = Input::new(question).validate(|s| {
-        s.trim()
-            .parse::<T>()
-            .map(|_| ())
-            .map_err(|_| format!("“{s}” isn't a {}", kind_of_number(std::any::type_name::<T>())))
+        s.trim().parse::<T>().map(|_| ()).map_err(|_| {
+            format!(
+                "“{s}” isn't a {}",
+                crate::format::kind_of_number(std::any::type_name::<T>())
+            )
+        })
     });
     if let Some(d) = default {
         q = q.default(d.to_string());
@@ -706,15 +708,4 @@ where
     // already checked, so it parses
     let parsed = answer.trim().parse().ok();
     parsed.ok_or(Error::Invalid(answer))
-}
-
-/// "whole number" or "number", from the type's name.
-pub(crate) fn kind_of_number(name: &str) -> &'static str {
-    if name.starts_with('u') {
-        "whole number of 0 or more"
-    } else if name.starts_with('i') {
-        "whole number"
-    } else {
-        "number"
-    }
 }

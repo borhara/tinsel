@@ -878,9 +878,9 @@ fn paths_complete_from_the_folder_typed_so_far() {
 
 #[test]
 fn numbers_and_typed_confirmations() {
-    assert_eq!(kind_of_number("u8"), "whole number of 0 or more");
-    assert_eq!(kind_of_number("i32"), "whole number");
-    assert_eq!(kind_of_number("f64"), "number");
+    assert_eq!(crate::format::kind_of_number("u8"), "whole number of 0 or more");
+    assert_eq!(crate::format::kind_of_number("i32"), "whole number");
+    assert_eq!(crate::format::kind_of_number("f64"), "number");
     let _script = script([K::Enter]);
     assert_eq!(number::<u32>("Replicas", Some(3)).unwrap(), 3);
     drop(_script);

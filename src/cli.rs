@@ -580,7 +580,7 @@ impl Args {
         };
         value.parse().map(Some).map_err(|_| {
             let key = self.key(name);
-            let what = crate::prompt::kind_of_number(std::any::type_name::<T>());
+            let what = crate::format::kind_of_number(std::any::type_name::<T>());
             let report = Report::new(format!("{key} can't be “{value}”"));
             let report = if is_number(std::any::type_name::<T>()) {
                 report.hint(format!("give it a {what}"))
