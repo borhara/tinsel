@@ -100,6 +100,7 @@ pub mod anim;
 pub mod app;
 mod block;
 mod chart;
+#[cfg(feature = "cli")]
 mod cli;
 pub mod clipboard;
 mod display;
@@ -107,6 +108,7 @@ mod doctor;
 pub mod format;
 mod fps;
 mod glyphs;
+#[cfg(feature = "cli")]
 mod help;
 pub mod highlight;
 #[cfg(feature = "live")]
@@ -141,10 +143,12 @@ mod widgets;
 
 pub use block::Block;
 pub use chart::{bars, heatmap, histogram, meter, sparkline};
+#[cfg(feature = "cli")]
 pub use cli::{Args, Cli, CliError, CliErrorKind, Shell};
 pub use doctor::doctor;
 pub use fps::{fps, set_fps};
 pub use glyphs::{Glyphs, ambiguous_wide, glyphs, set_ambiguous_wide, set_glyphs, with_ambiguous_wide, with_glyphs};
+#[cfg(feature = "cli")]
 pub use help::Help;
 pub use highlight::Lang;
 #[cfg(feature = "live")]

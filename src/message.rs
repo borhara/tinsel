@@ -291,6 +291,7 @@ impl Report {
     }
 
     /// What went wrong, as the report is headed.
+    #[cfg(feature = "cli")]
     pub(crate) fn title(&self) -> &str {
         &self.title
     }

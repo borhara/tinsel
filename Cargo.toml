@@ -20,7 +20,9 @@ exclude = ["/.tangled", "/bench", "/docs", "/scripts", "demo.tape", "demo.gif", 
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinsel_bench)"] }
 
 [features]
-default = ["image", "live"]
+default = ["cli", "image", "live"]
+# argument parsing: Cli, its help and errors, and shell completions
+cli = []
 # pictures in the terminal (kitty and iTerm2), shown on their own or in apps
 image = []
 # live step lists (Live), with step timing history, notifications and focus tracking
