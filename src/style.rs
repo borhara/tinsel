@@ -555,6 +555,26 @@ pub enum Accent {
     Hue(f32),
 }
 
+/// A hue like `200`, `-30` or `12.5`, read without the float parser and the tables it brings
+/// into every program.
+fn degrees(s: &str) -> Option<f32> {
+    let (negative, s) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let (whole, part) = s.split_once('.').unwrap_or((s, ""));
+    if whole.is_empty() && part.is_empty() || !(whole.bytes().chain(part.bytes())).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut n = whole.bytes().fold(0.0f32, |n, d| n * 10.0 + f32::from(d - b'0'));
+    let mut scale = 0.1;
+    for d in part.bytes() {
+        n += f32::from(d - b'0') * scale;
+        scale /= 10.0;
+    }
+    Some(if negative { -n } else { n })
+}
+
 impl Accent {
     /// The accent with this name (`pink`, `violet`, `blue`, `teal`, `orange`), or a hue in
     /// degrees. Case and surrounding spaces don't matter.
@@ -566,7 +586,7 @@ impl Accent {
             "blue" => Accent::Blue,
             "teal" => Accent::Teal,
             "orange" => Accent::Orange,
-            n => Accent::Hue(n.parse().ok()?),
+            n => Accent::Hue(degrees(n)?),
         })
     }
 
@@ -1146,6 +1166,13 @@ mod tests {
         assert_eq!(for_accent(palette::AMBER, 220.0), palette::AMBER);
         assert_eq!(for_accent(palette::SAGE, 220.0), palette::SAGE);
         assert_eq!(Accent::from_name("200"), Some(Accent::Hue(200.0)));
+        assert_eq!(Accent::from_name("-30"), Some(Accent::Hue(-30.0)));
+        assert_eq!(Accent::from_name("12.5"), Some(Accent::Hue(12.5)));
+        assert_eq!(Accent::from_name(".5"), Some(Accent::Hue(0.5)));
+        assert_eq!(Accent::from_name("+5"), Some(Accent::Hue(5.0)));
+        for bad in ["", "-", ".", "1.2.3", "1e2", "inf", "+-5"] {
+            assert_eq!(Accent::from_name(bad), None, "{bad:?}");
+        }
         assert_eq!(Accent::from_name(" Blue\n"), Some(Accent::Blue));
     }
 

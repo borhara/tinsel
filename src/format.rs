@@ -45,11 +45,7 @@ fn scaled(n: u64, units: &[&str]) -> String {
         v /= 1000.0;
         let short = format!("{v:.1}");
         // one digit before the decimal point means it's under 10 after rounding
-        let text = if short.len() == 3 {
-            short
-        } else {
-            format!("{v:.0}")
-        };
+        let text = if short.len() == 3 { short } else { format!("{v:.0}") };
         if (text != "1000" && v < 1000.0) || i == units.len() - 1 {
             return format!("{text}{unit}");
         }
