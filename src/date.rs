@@ -7,7 +7,8 @@ use crate::Rgb;
 use crate::style::palette::{MUTED, ROSE, SOFT, TEXT, TRACK};
 use crate::style::{bold, mix, paint, paint_on, underline};
 
-/// A calendar date, as returned by [`prompt::date`](crate::prompt::date). Shown and parsed as `YYYY-MM-DD`.
+/// A calendar date, as returned by [`prompt::date`](crate::prompt::date) and shown by
+/// [`app::Calendar`](crate::app::Calendar). Shown and parsed as `YYYY-MM-DD`.
 ///
 /// Always a day that exists: make one with [`Date::new`], which turns down a 13th month or a
 /// February 30th, or parse one from text.

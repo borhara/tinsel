@@ -3747,6 +3747,95 @@ editor, a shell), then takes it again and redraws.
 exactly what it shows. When stdout isn't a terminal, `run` prints that one frame and
 returns.
 
+## Date
+
+`tinsel::app::Date` · struct
+
+```rust
+pub struct Date
+```
+
+A calendar date, as returned by `prompt::date` and shown by
+`app::Calendar`. Shown and parsed as `YYYY-MM-DD`.
+
+Always a day that exists: make one with `Date::new`, which turns down a 13th month or a
+February 30th, or parse one from text.
+
+```rust
+use tinsel::prompt::Date;
+
+let pi_day = Date::new(2026, 3, 14).unwrap();
+assert_eq!((pi_day.year(), pi_day.month(), pi_day.day()), (2026, 3, 14));
+assert_eq!("2026-03-14".parse(), Ok(pi_day));
+assert_eq!(Date::new(2026, 2, 30), None);
+```
+
+**Methods**
+
+```rust
+pub fn new(year: i32, month: u8, day: u8) -> Option<Date>
+```
+
+A date, if it exists (no February 30th).
+
+```rust
+pub fn year(self) -> i32
+```
+
+The year, e.g. 2026.
+
+```rust
+pub fn month(self) -> u8
+```
+
+The month, 1-12.
+
+```rust
+pub fn day(self) -> u8
+```
+
+The day of the month, from 1.
+
+```rust
+pub fn today() -> Date
+```
+
+Today, in the local time zone where that can be found (Unix), otherwise in UTC.
+
+```rust
+pub fn add_days(self, n: i64) -> Date
+```
+
+`n` days on (back, for less than 0), or the same day if that would leave the years an
+`i32` can hold.
+
+```rust
+use tinsel::prompt::Date;
+
+let day = Date::new(2026, 12, 31).unwrap();
+assert_eq!(day.add_days(1), Date::new(2027, 1, 1).unwrap());
+```
+
+```rust
+pub fn add_months(self, n: i32) -> Date
+```
+
+The same day `n` months on, or the month's last day if it's shorter. Stays put if
+that would leave the years an `i32` can hold.
+
+```rust
+use tinsel::prompt::Date;
+
+let day = Date::new(2026, 1, 31).unwrap();
+assert_eq!(day.add_months(1), Date::new(2026, 2, 28).unwrap());
+```
+
+```rust
+pub fn weekday(self) -> usize
+```
+
+The day of the week, 0 for Monday through 6 for Sunday.
+
 ## Calendar
 
 `tinsel::app::Calendar` · struct
@@ -3761,8 +3850,7 @@ colour of their own, for what's on. Keep the chosen `Date` in your app and move 
 `Calendar::handle`.
 
 ```rust
-use tinsel::app::{Calendar, Event, Frame, Key, Keymap};
-use tinsel::prompt::Date;
+use tinsel::app::{Calendar, Date, Event, Frame, Key, Keymap};
 use tinsel::Rgb;
 
 tinsel::set_color_mode(tinsel::ColorMode::None);
@@ -9423,7 +9511,8 @@ if let Err(prompt::Error::Cancelled) = prompt::input("Project name", None) {
 pub struct Date
 ```
 
-A calendar date, as returned by `prompt::date`. Shown and parsed as `YYYY-MM-DD`.
+A calendar date, as returned by `prompt::date` and shown by
+`app::Calendar`. Shown and parsed as `YYYY-MM-DD`.
 
 Always a day that exists: make one with `Date::new`, which turns down a 13th month or a
 February 30th, or parse one from text.

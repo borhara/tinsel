@@ -126,6 +126,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+pub use crate::date::Date;
 pub use calendar::Calendar;
 pub use canvas::Canvas;
 pub use choice::{Checkbox, Dropdown, Radio};

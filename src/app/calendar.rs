@@ -10,8 +10,7 @@ use crate::style::Rgb;
 /// [`Calendar::handle`].
 ///
 /// ```
-/// use tinsel::app::{Calendar, Event, Frame, Key, Keymap};
-/// use tinsel::prompt::Date;
+/// use tinsel::app::{Calendar, Date, Event, Frame, Key, Keymap};
 /// use tinsel::Rgb;
 ///
 /// tinsel::set_color_mode(tinsel::ColorMode::None);
