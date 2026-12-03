@@ -80,13 +80,6 @@ impl History {
         self.runs.get(key).map_or(&[], Vec::as_slice)
     }
 
-    /// The program's own name, used when nothing else is given.
-    pub(crate) fn default_app() -> String {
-        let exe = std::env::current_exe().ok();
-        let name = exe.as_deref().and_then(Path::file_stem);
-        name.map_or("tinsel".into(), |s| s.to_string_lossy().into_owned())
-    }
-
     /// The typical duration of a step, in seconds, from its recent runs.
     pub(crate) fn estimate(&self, key: &str) -> Option<f64> {
         History::median(self.runs.get(key)?)
@@ -403,7 +396,7 @@ mod tests {
 
     #[test]
     fn the_program_is_named_after_its_executable() {
-        assert!(!History::default_app().is_empty());
+        assert!(!crate::term::program_name().is_empty());
     }
 
     #[test]

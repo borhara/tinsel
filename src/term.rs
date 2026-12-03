@@ -381,6 +381,13 @@ fn ioctl_size() -> Option<(usize, usize)> {
     ioctl_size_on(crate::output::fd()).map(|(cols, rows, _)| (cols, rows))
 }
 
+/// The program's own name, used when nothing else is given.
+pub(crate) fn program_name() -> String {
+    let exe = std::env::current_exe().ok();
+    let name = exe.as_deref().and_then(std::path::Path::file_stem);
+    name.map_or("tinsel".into(), |s| s.to_string_lossy().into_owned())
+}
+
 /// How big one cell of the terminal is in pixels, where it says.
 #[cfg(all(feature = "image", any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn cell_pixels() -> Option<(u32, u32)> {

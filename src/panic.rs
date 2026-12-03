@@ -70,7 +70,7 @@ fn hook(info: &PanicHookInfo<'_>) {
         .map(|s| s.to_string())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "panicked with a value that isn't text".into());
-    let program = crate::history::History::default_app();
+    let program = crate::term::program_name();
     let title = match thread.name() {
         Some("main") | None => format!("{program} panicked"),
         Some(name) => format!("{program} panicked in thread '{name}'"),

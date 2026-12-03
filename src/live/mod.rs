@@ -384,7 +384,7 @@ impl Live {
             started: Once::new(),
             thread: Mutex::new(None),
             notify_after: Some(DEFAULT_NOTIFY_AFTER),
-            history: Some(History::default_app()),
+            history: Some(term::program_name()),
             mode,
             closed: false,
             prev_interrupt: Mutex::new(None),
