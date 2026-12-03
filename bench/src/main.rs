@@ -38,6 +38,24 @@ const WORDS: [(&str, (u8, u8, u8)); 6] = [
     ("user=4021 ", (220, 140, 255)),
 ];
 
+/// The colours tinsel's dark theme draws the dashboard in, so the others draw the same screen
+/// rather than a plainer one that sends less.
+mod look {
+    pub type Rgb = (u8, u8, u8);
+    pub const BORDER: Rgb = (120, 92, 106);
+    pub const TITLE: Rgb = (172, 160, 168);
+    pub const ITEM: Rgb = (172, 160, 168);
+    pub const TEXT: Rgb = (236, 230, 234);
+    pub const PICKED: Rgb = (236, 122, 164);
+    pub const PICKED_BG: Rgb = (109, 66, 85);
+    pub const TRACK: Rgb = (66, 58, 64);
+    pub const HEADER: Rgb = (246, 172, 200);
+    pub const RULE: Rgb = (147, 109, 125);
+    pub const TAB: Rgb = (252, 218, 231);
+    pub const TAB_BG: Rgb = (120, 78, 96);
+    pub const QUIET: Rgb = (118, 106, 114);
+}
+
 /// What one frame shows: which list item is picked, and how far the text has scrolled.
 #[derive(Clone, Copy)]
 struct Scene {
@@ -138,10 +156,22 @@ mod tinsel_side {
 mod ratatui_side {
     use super::*;
     use ratatui::backend::CrosstermBackend;
+    use ratatui::layout::Margin;
     use ratatui::layout::{Constraint::*, Layout, Rect};
     use ratatui::style::{Color, Modifier, Style};
     use ratatui::text::{Line, Span};
-    use ratatui::widgets::{Block, BorderType, List, ListState, Paragraph, Row, Table, Tabs};
+    use ratatui::widgets::{
+        Block, BorderType, HighlightSpacing, List, ListState, Paragraph, Row, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Table, Tabs,
+    };
+
+    fn fg((r, g, b): look::Rgb) -> Style {
+        Style::new().fg(Color::Rgb(r, g, b))
+    }
+
+    fn rgb((r, g, b): look::Rgb) -> Color {
+        Color::Rgb(r, g, b)
+    }
     use ratatui::{Terminal, TerminalOptions, Viewport};
 
     pub struct Ratatui {
@@ -186,33 +216,66 @@ mod ratatui_side {
             self.terminal
                 .draw(|f| {
                     let [tabs, main, footer] = Layout::vertical([Length(1), Fill(1), Length(1)]).areas(f.area());
-                    f.render_widget(Tabs::new(["services", "jobs", "logs"]).select(0), tabs);
+                    f.render_widget(
+                        Tabs::new([" services ", "jobs", "logs"].map(|t| Line::styled(t, fg(look::QUIET))))
+                            .select(0)
+                            .highlight_style(fg(look::TAB).bg(rgb(look::TAB_BG)))
+                            .divider("")
+                            .padding("", "  "),
+                        tabs,
+                    );
                     let [left, right] = Layout::horizontal([Fill(1), Fill(2)]).areas(main);
-                    let panel = |title| Block::bordered().border_type(BorderType::Rounded).title(title);
-                    let list = List::new(items.iter().map(String::as_str))
+                    let panel = |title| {
+                        Block::bordered()
+                            .border_type(BorderType::Rounded)
+                            .border_style(fg(look::BORDER))
+                            .title(Line::styled(format!(" {title} "), fg(look::TITLE)))
+                    };
+                    // colours on the text alone, not the whole widget, which would colour every
+                    // space and send them all
+                    let list = List::new(items.iter().map(|i| Line::styled(i.as_str(), fg(look::ITEM))))
                         .block(panel("services"))
-                        .highlight_symbol("› ")
-                        .highlight_style(Style::new().fg(Color::Rgb(255, 120, 180)).add_modifier(Modifier::BOLD));
+                        .highlight_symbol(Line::styled("› ", fg(look::PICKED)))
+                        .highlight_spacing(HighlightSpacing::Always)
+                        .highlight_style(fg(look::TEXT).bg(rgb(look::PICKED_BG)).add_modifier(Modifier::BOLD));
                     let mut state = ListState::default().with_selected(Some(scene.selected));
                     f.render_stateful_widget(list, left, &mut state);
+                    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                        .begin_symbol(None)
+                        .end_symbol(None)
+                        .track_symbol(Some("│"))
+                        .thumb_symbol("┃")
+                        .track_style(fg(look::TRACK))
+                        .thumb_style(fg(look::PICKED));
+                    let mut position = ScrollbarState::new(items.len()).position(scene.selected);
+                    let inside = left.inner(Margin::new(1, 1));
+                    f.render_stateful_widget(scrollbar, inside, &mut position);
+                    let styled =
+                        |cells: Vec<String>, style: Style| Row::new(cells.into_iter().map(|c| Span::styled(c, style)));
+                    let rule = styled(
+                        ["┈".repeat(8), "┈".repeat(8), "┈".repeat(6), "┈".repeat(8)].into(),
+                        fg(look::RULE),
+                    );
                     let table = Table::new(
-                        rows.iter().map(|r| Row::new(r.iter().map(String::as_str))),
+                        std::iter::once(rule).chain(rows.iter().map(|r| styled(r.to_vec(), fg(look::TEXT)))),
                         [Length(8), Length(8), Length(6), Fill(1)],
                     )
-                    .header(
-                        Row::new(["job", "state", "took", "worker"]).style(Style::new().add_modifier(Modifier::BOLD)),
-                    )
+                    .header(styled(
+                        ["job", "state", "took", "worker"].map(String::from).into(),
+                        fg(look::HEADER).add_modifier(Modifier::BOLD),
+                    ))
                     .block(panel("jobs"));
                     f.render_widget(table, right);
-                    let key = Style::new().fg(Color::Rgb(255, 170, 200));
-                    let what = Style::new().fg(Color::Rgb(140, 140, 150));
+                    let (key, what, dot) = (fg(look::HEADER), fg(look::QUIET), fg(look::TRACK));
                     let hints = Line::from(vec![
-                        Span::styled("q", key),
-                        Span::styled(" quit · ", what),
-                        Span::styled("↑↓", key),
-                        Span::styled(" move · ", what),
-                        Span::styled("tab", key),
-                        Span::styled(" switch", what),
+                        Span::styled("q ", key),
+                        Span::styled("quit ", what),
+                        Span::styled("· ", dot),
+                        Span::styled("↑↓ ", key),
+                        Span::styled("move ", what),
+                        Span::styled("· ", dot),
+                        Span::styled("tab ", key),
+                        Span::styled("switch", what),
                     ]);
                     f.render_widget(Paragraph::new(hints), footer);
                 })
