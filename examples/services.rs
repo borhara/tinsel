@@ -211,7 +211,7 @@ impl Dashboard {
 
     fn focus(&mut self, pane: Pane) {
         self.pane = pane;
-        self.filter.focus(pane == Pane::Filter);
+        self.filter.set_focused(pane == Pane::Filter);
     }
 
     fn open(&mut self, dialog: Dialog) {

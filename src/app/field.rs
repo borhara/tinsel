@@ -17,7 +17,7 @@ use crate::text::char_width;
 /// frame.render(frame.area(), &filter);
 /// assert_eq!(frame.snapshot().plain(), "/ filter by name");
 ///
-/// filter.focus(true);
+/// filter.set_focused(true);
 /// for c in "api".chars() {
 ///     filter.handle(&Event::Key(Key::Char(c)));
 /// }
@@ -184,7 +184,7 @@ impl TextInput {
     /// use tinsel::app::{Event, Key, TextInput};
     ///
     /// let mut path = TextInput::new().word(|c| c.is_alphanumeric());
-    /// path.focus(true);
+    /// path.set_focused(true);
     /// path.set_value("src/app/main");
     /// path.handle(&Event::Key(Key::Ctrl('w')));
     /// assert_eq!(path.value(), "src/app/");
@@ -284,8 +284,14 @@ impl TextInput {
     }
 
     /// Whether this is where keys go. Only a focused box takes keys or shows its cursor.
-    pub fn focus(&mut self, focused: bool) {
+    pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
+    }
+
+    /// The old name for [`set_focused`](TextInput::set_focused).
+    #[deprecated(since = "1.4.0", note = "renamed to set_focused")]
+    pub fn focus(&mut self, focused: bool) {
+        self.set_focused(focused);
     }
 
     /// Whether the box has focus.
@@ -303,7 +309,7 @@ impl TextInput {
     /// use tinsel::app::{Event, TextInput, Key};
     ///
     /// let mut name = TextInput::new();
-    /// name.focus(true);
+    /// name.set_focused(true);
     /// name.set_value("my-ap");
     /// name.handle(&Event::Key(Key::Char('p')));
     /// name.handle(&Event::Key(Key::Home));
@@ -327,7 +333,7 @@ impl TextInput {
     /// use tinsel::app::{Edit, Event, Key, TextInput};
     ///
     /// let mut search = TextInput::new();
-    /// search.focus(true);
+    /// search.set_focused(true);
     /// assert_eq!(search.edit(&Event::Key(Key::Char('a'))), Edit::Changed);
     /// assert_eq!(search.edit(&Event::Key(Key::Left)), Edit::Moved);
     /// assert_eq!(search.edit(&Event::Key(Key::Enter)), Edit::Submitted);
@@ -567,7 +573,7 @@ mod tests {
         let mut input = TextInput::new();
         typed(&mut input, &[Key::Char('x')]);
         assert_eq!(input.value(), "", "no focus, no typing");
-        input.focus(true);
+        input.set_focused(true);
         input.set_value("deploy my app");
         typed(&mut input, &[Key::Ctrl('w')]);
         assert_eq!(input.value(), "deploy my ");
@@ -599,7 +605,7 @@ mod tests {
         let mut input = TextInput::new();
         let paste = Event::Paste("b\nc\td\x07".into());
         assert!(!input.handle(&paste), "no focus, no pasting");
-        input.focus(true);
+        input.set_focused(true);
         input.set_value("a!");
         typed(&mut input, &[Key::Left]);
         assert!(input.handle(&paste));
@@ -611,17 +617,17 @@ mod tests {
     #[test]
     fn long_text_scrolls_to_keep_the_cursor_in_view() {
         let mut input = TextInput::default();
-        input.focus(true);
+        input.set_focused(true);
         input.set_value("abcdefghij");
         assert_eq!(drawn(&input, 8), "› fghij ", "the cursor sits past the end");
         typed(&mut input, &[Key::Home]);
         assert_eq!(drawn(&input, 8), "› abcdef");
-        input.focus(false);
+        input.set_focused(false);
         assert_eq!(drawn(&input, 20), "› abcdefghij");
         assert_eq!(drawn(&TextInput::new(), 0), "");
 
         // wide characters scroll a whole one at a time, and a long value shows only its end
-        input.focus(true);
+        input.set_focused(true);
         input.set_value(&("x".repeat(20_000) + "日本語"));
         assert_eq!(drawn(&input, 10), "› x日本語 ");
         typed(&mut input, &[Key::Left]);
@@ -632,7 +638,7 @@ mod tests {
     fn the_cursor_shows_without_colour_too() {
         crate::set_color_mode(ColorMode::None);
         let mut input = TextInput::new().placeholder("name");
-        input.focus(true);
+        input.set_focused(true);
         let mut f = Frame::new(10, 1);
         f.render(f.area(), &input);
         assert!(f.snapshot().to_string().contains("\x1b[0;7mn"), "{:?}", f.snapshot());
@@ -641,7 +647,7 @@ mod tests {
     #[test]
     fn deletes_forwards_and_lights_the_caret_in_colour() {
         let mut input = TextInput::new();
-        input.focus(true);
+        input.set_focused(true);
         input.set_value("abc");
         typed(&mut input, &[Key::Home, Key::Delete]);
         assert_eq!(input.value(), "bc");
@@ -661,7 +667,7 @@ mod tests {
         let mut input = TextInput::new();
         let key = |k| Event::Key(k);
         assert_eq!(input.edit(&key(Key::Char('a'))), Edit::Ignored, "no focus");
-        input.focus(true);
+        input.set_focused(true);
         assert_eq!(input.edit(&key(Key::Char('a'))), Edit::Changed);
         assert_eq!(input.edit(&key(Key::Home)), Edit::Moved);
         assert_eq!(
@@ -683,7 +689,7 @@ mod tests {
     #[test]
     fn history_goes_back_and_comes_forward_to_what_was_typed() {
         let mut input = TextInput::new().with_history(History::from(vec!["one".into(), "two".into()]).limit(3));
-        input.focus(true);
+        input.set_focused(true);
         let press = |input: &mut TextInput, k| input.edit(&Event::Key(k));
         input.set_value("dra");
         press(&mut input, Key::Up);
@@ -720,7 +726,7 @@ mod tests {
     #[test]
     fn words_are_what_the_box_says() {
         let mut input = TextInput::new().word(|c| c.is_alphanumeric() || c == '_');
-        input.focus(true);
+        input.set_focused(true);
         input.set_value("call(my_arg");
         typed(&mut input, &[Key::Ctrl('w')]);
         assert_eq!(input.value(), "call(");
@@ -735,7 +741,7 @@ mod tests {
     #[test]
     fn the_terminal_cursor_can_show_where_typing_goes() {
         let mut input = TextInput::new().terminal_cursor(true);
-        input.focus(true);
+        input.set_focused(true);
         let mut f = Frame::new(10, 1);
         f.render(f.area(), &input);
         assert_eq!(f.cursor().map(|c| (c.x, c.y)), Some((2, 0)));

@@ -53,7 +53,7 @@ impl Palette {
     pub fn new<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self {
         let items: Vec<(String, String)> = items.into_iter().map(|s| (s.into(), String::new())).collect();
         let mut query = TextInput::new().placeholder("type to search");
-        query.focus(true);
+        query.set_focused(true);
         let mut palette = Palette {
             items,
             query,

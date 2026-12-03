@@ -4502,7 +4502,7 @@ let mut frame = Frame::new(20, 1);
 frame.render(frame.area(), &filter);
 assert_eq!(frame.snapshot().plain(), "/ filter by name");
 
-filter.focus(true);
+filter.set_focused(true);
 for c in "api".chars() {
     filter.handle(&Event::Key(Key::Char(c)));
 }
@@ -4529,7 +4529,7 @@ then a run of word characters, or else a run of the others.
 use tinsel::app::{Event, Key, TextInput};
 
 let mut path = TextInput::new().word(|c| c.is_alphanumeric());
-path.focus(true);
+path.set_focused(true);
 path.set_value("src/app/main");
 path.handle(&Event::Key(Key::Ctrl('w')));
 assert_eq!(path.value(), "src/app/");
@@ -4619,7 +4619,7 @@ pub fn clear(&mut self)
 Empty the box.
 
 ```rust
-pub fn focus(&mut self, focused: bool)
+pub fn set_focused(&mut self, focused: bool)
 ```
 
 Whether this is where keys go. Only a focused box takes keys or shows its cursor.
@@ -4644,7 +4644,7 @@ Returns whether it used the event, so Enter, Esc and Tab are left for the app.
 use tinsel::app::{Event, TextInput, Key};
 
 let mut name = TextInput::new();
-name.focus(true);
+name.set_focused(true);
 name.set_value("my-ap");
 name.handle(&Event::Key(Key::Char('p')));
 name.handle(&Event::Key(Key::Home));
@@ -4666,7 +4666,7 @@ and Enter adds the line to it.
 use tinsel::app::{Edit, Event, Key, TextInput};
 
 let mut search = TextInput::new();
-search.focus(true);
+search.set_focused(true);
 assert_eq!(search.edit(&Event::Key(Key::Char('a'))), Edit::Changed);
 assert_eq!(search.edit(&Event::Key(Key::Left)), Edit::Moved);
 assert_eq!(search.edit(&Event::Key(Key::Enter)), Edit::Submitted);
