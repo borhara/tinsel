@@ -11,7 +11,7 @@
 // picks another. Needs `rustup toolchain install nightly-<date> --profile minimal`.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const NIGHTLY = process.env.NIGHTLY ?? 'nightly-2026-11-25';
 const FORMAT = 61;
@@ -44,7 +44,24 @@ const source = (span) => {
 // after the first in from the left as far as the first is
 function signature(item) {
   const lines = source(item.span).filter((l) => !l.trim().startsWith('#['));
-  const text = lines.join('\n');
+  const call = lines.join('\n').match(/^(\w+)!\((\w*)\)/);
+  return cut(call ? fromMacro(item.name, call[1], call[2]) : lines.join('\n'));
+}
+
+// a method a macro writes, as the macro has it, with its one argument filled in: the span
+// rustdoc gives is only where the macro is called
+function fromMacro(name, mac, arg) {
+  const file = readdirSync(`${root}src`, { recursive: true })
+    .filter((f) => f.endsWith('.rs'))
+    .map((f) => readFileSync(`${root}src/${f}`, 'utf8'))
+    .find((text) => text.includes(`macro_rules! ${mac} {`));
+  const body = file.slice(file.indexOf(`macro_rules! ${mac} {`));
+  const at = body.search(new RegExp(`pub fn ${name}\\b`));
+  if (at < 0) throw new Error(`${mac}! doesn't write ${name}`);
+  return body.slice(at).replace(/\$\w+/g, arg);
+}
+
+function cut(text) {
   let depth = 0;
   let end = text.length;
   for (let i = 0; i < text.length; i++) {

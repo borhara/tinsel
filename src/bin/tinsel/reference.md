@@ -10170,14 +10170,14 @@ let target = Select::new("Deploy to")
 **Methods**
 
 ```rust
-list_builders!(Select)
+pub fn option(mut self, label: impl Into<String>) -> Self
 ```
 
 Add an option. Options are numbered from 0 in the order they're added,
 disabled ones included, and the answer is given as those numbers.
 
 ```rust
-list_builders!(Select)
+pub fn options<S: Into<String>>(mut self, labels: impl IntoIterator<Item = S>) -> Self
 ```
 
 Add several options.
@@ -10186,7 +10186,7 @@ let answer = tinsel::prompt::Select::new("Deploy to").options(["staging", "produ
 ```
 
 ```rust
-list_builders!(Select)
+pub fn disabled(mut self, label: impl Into<String>, reason: impl Into<String>) -> Self
 ```
 
 Add an option that can't be picked, drawn dim with the reason after it. The
@@ -10199,7 +10199,7 @@ let answer = tinsel::prompt::Select::new("Deploy to")
 ```
 
 ```rust
-list_builders!(Select)
+pub fn heading(mut self, title: impl Into<String>) -> Self
 ```
 
 Start a group: a heading over the options added after it. It's not an option,
@@ -10214,7 +10214,7 @@ let answer = tinsel::prompt::Select::new("Service")
 ```
 
 ```rust
-list_builders!(Select)
+pub fn note(mut self, text: impl Into<String>) -> Self
 ```
 
 Muted text lined up on the right of the option added last, such as when it
@@ -10227,33 +10227,33 @@ let answer = tinsel::prompt::Select::new("Version")
 ```
 
 ```rust
-list_builders!(Select)
+pub fn badge(mut self, label: impl Into<String>) -> Self
 ```
 
 A small badge after the option added last, such as `latest` or `current`.
 Call it again for another.
 
 ```rust
-list_builders!(Select)
+pub fn dim(mut self) -> Self
 ```
 
 Draw the option added last quieter than the rest, for ones that are less
 likely to be wanted (a pre-release, say). It can still be picked.
 
 ```rust
-list_builders!(Select)
+pub fn hint(mut self, text: impl Into<String>) -> Self
 ```
 
 A muted line under the question, to say more about what's being asked.
 
 ```rust
-list_builders!(Select)
+pub fn back(mut self) -> Self
 ```
 
 Let ← go back to the question before, as `Error::Back`.
 
 ```rust
-list_builders!(Select)
+pub fn rows(mut self, rows: usize) -> Self
 ```
 
 How many rows to show at once (8 unless set); longer lists scroll, with a
@@ -10349,14 +10349,14 @@ let services = MultiSelect::new("Restart")
 **Methods**
 
 ```rust
-list_builders!(MultiSelect)
+pub fn option(mut self, label: impl Into<String>) -> Self
 ```
 
 Add an option. Options are numbered from 0 in the order they're added,
 disabled ones included, and the answer is given as those numbers.
 
 ```rust
-list_builders!(MultiSelect)
+pub fn options<S: Into<String>>(mut self, labels: impl IntoIterator<Item = S>) -> Self
 ```
 
 Add several options.
@@ -10365,7 +10365,7 @@ let answer = tinsel::prompt::MultiSelect::new("Deploy to").options(["staging", "
 ```
 
 ```rust
-list_builders!(MultiSelect)
+pub fn disabled(mut self, label: impl Into<String>, reason: impl Into<String>) -> Self
 ```
 
 Add an option that can't be picked, drawn dim with the reason after it. The
@@ -10378,7 +10378,7 @@ let answer = tinsel::prompt::MultiSelect::new("Deploy to")
 ```
 
 ```rust
-list_builders!(MultiSelect)
+pub fn heading(mut self, title: impl Into<String>) -> Self
 ```
 
 Start a group: a heading over the options added after it. It's not an option,
@@ -10393,7 +10393,7 @@ let answer = tinsel::prompt::MultiSelect::new("Service")
 ```
 
 ```rust
-list_builders!(MultiSelect)
+pub fn note(mut self, text: impl Into<String>) -> Self
 ```
 
 Muted text lined up on the right of the option added last, such as when it
@@ -10406,33 +10406,33 @@ let answer = tinsel::prompt::MultiSelect::new("Version")
 ```
 
 ```rust
-list_builders!(MultiSelect)
+pub fn badge(mut self, label: impl Into<String>) -> Self
 ```
 
 A small badge after the option added last, such as `latest` or `current`.
 Call it again for another.
 
 ```rust
-list_builders!(MultiSelect)
+pub fn dim(mut self) -> Self
 ```
 
 Draw the option added last quieter than the rest, for ones that are less
 likely to be wanted (a pre-release, say). It can still be picked.
 
 ```rust
-list_builders!(MultiSelect)
+pub fn hint(mut self, text: impl Into<String>) -> Self
 ```
 
 A muted line under the question, to say more about what's being asked.
 
 ```rust
-list_builders!(MultiSelect)
+pub fn back(mut self) -> Self
 ```
 
 Let ← go back to the question before, as `Error::Back`.
 
 ```rust
-list_builders!(MultiSelect)
+pub fn rows(mut self, rows: usize) -> Self
 ```
 
 How many rows to show at once (8 unless set); longer lists scroll, with a
@@ -10504,14 +10504,14 @@ let version = Dropdown::new("Roll back to")
 **Methods**
 
 ```rust
-list_builders!(Dropdown)
+pub fn option(mut self, label: impl Into<String>) -> Self
 ```
 
 Add an option. Options are numbered from 0 in the order they're added,
 disabled ones included, and the answer is given as those numbers.
 
 ```rust
-list_builders!(Dropdown)
+pub fn options<S: Into<String>>(mut self, labels: impl IntoIterator<Item = S>) -> Self
 ```
 
 Add several options.
@@ -10520,7 +10520,7 @@ let answer = tinsel::prompt::Dropdown::new("Deploy to").options(["staging", "pro
 ```
 
 ```rust
-list_builders!(Dropdown)
+pub fn disabled(mut self, label: impl Into<String>, reason: impl Into<String>) -> Self
 ```
 
 Add an option that can't be picked, drawn dim with the reason after it. The
@@ -10533,7 +10533,7 @@ let answer = tinsel::prompt::Dropdown::new("Deploy to")
 ```
 
 ```rust
-list_builders!(Dropdown)
+pub fn heading(mut self, title: impl Into<String>) -> Self
 ```
 
 Start a group: a heading over the options added after it. It's not an option,
@@ -10548,7 +10548,7 @@ let answer = tinsel::prompt::Dropdown::new("Service")
 ```
 
 ```rust
-list_builders!(Dropdown)
+pub fn note(mut self, text: impl Into<String>) -> Self
 ```
 
 Muted text lined up on the right of the option added last, such as when it
@@ -10561,33 +10561,33 @@ let answer = tinsel::prompt::Dropdown::new("Version")
 ```
 
 ```rust
-list_builders!(Dropdown)
+pub fn badge(mut self, label: impl Into<String>) -> Self
 ```
 
 A small badge after the option added last, such as `latest` or `current`.
 Call it again for another.
 
 ```rust
-list_builders!(Dropdown)
+pub fn dim(mut self) -> Self
 ```
 
 Draw the option added last quieter than the rest, for ones that are less
 likely to be wanted (a pre-release, say). It can still be picked.
 
 ```rust
-list_builders!(Dropdown)
+pub fn hint(mut self, text: impl Into<String>) -> Self
 ```
 
 A muted line under the question, to say more about what's being asked.
 
 ```rust
-list_builders!(Dropdown)
+pub fn back(mut self) -> Self
 ```
 
 Let ← go back to the question before, as `Error::Back`.
 
 ```rust
-list_builders!(Dropdown)
+pub fn rows(mut self, rows: usize) -> Self
 ```
 
 How many rows to show at once (8 unless set); longer lists scroll, with a
