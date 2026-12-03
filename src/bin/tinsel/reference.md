@@ -7439,7 +7439,7 @@ use tinsel::app::{Event, Frame, Key, Position, TextArea};
 
 tinsel::set_color_mode(tinsel::ColorMode::None);
 let mut notes = TextArea::new().placeholder("what changed?");
-notes.focus(true);
+notes.set_focused(true);
 notes.handle(&Event::Paste("fix the build\n".into()));
 for c in "and the docs".chars() {
     notes.handle(&Event::Key(Key::Char(c)));
@@ -7487,7 +7487,7 @@ pub fn cursor(&self) -> Position
 Where the cursor is: the line, and the character in it, both counted from 0.
 
 ```rust
-pub fn focus(&mut self, focused: bool)
+pub fn set_focused(&mut self, focused: bool)
 ```
 
 Whether this is where keys go. Only a focused box takes keys or shows its cursor.
@@ -7514,7 +7514,7 @@ for the app, to leave the box with.
 use tinsel::app::{Event, Key, TextArea};
 
 let mut text = TextArea::new();
-text.focus(true);
+text.set_focused(true);
 text.set_value("one\ntwo");
 text.handle(&Event::Key(Key::Home));
 text.handle(&Event::Key(Key::Backspace));

@@ -28,7 +28,7 @@ pub struct Position {
 ///
 /// tinsel::set_color_mode(tinsel::ColorMode::None);
 /// let mut notes = TextArea::new().placeholder("what changed?");
-/// notes.focus(true);
+/// notes.set_focused(true);
 /// notes.handle(&Event::Paste("fix the build\n".into()));
 /// for c in "and the docs".chars() {
 ///     notes.handle(&Event::Key(Key::Char(c)));
@@ -105,8 +105,14 @@ impl TextArea {
     }
 
     /// Whether this is where keys go. Only a focused box takes keys or shows its cursor.
-    pub fn focus(&mut self, focused: bool) {
+    pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
+    }
+
+    /// The old name for [`set_focused`](TextArea::set_focused).
+    #[deprecated(since = "1.4.0", note = "renamed to set_focused")]
+    pub fn focus(&mut self, focused: bool) {
+        self.set_focused(focused);
     }
 
     /// Whether the box has focus.
@@ -158,7 +164,7 @@ impl TextArea {
     /// use tinsel::app::{Event, Key, TextArea};
     ///
     /// let mut text = TextArea::new();
-    /// text.focus(true);
+    /// text.set_focused(true);
     /// text.set_value("one\ntwo");
     /// text.handle(&Event::Key(Key::Home));
     /// text.handle(&Event::Key(Key::Backspace));
@@ -318,7 +324,7 @@ mod tests {
 
     fn focused(value: &str) -> TextArea {
         let mut text = TextArea::new();
-        text.focus(true);
+        text.set_focused(true);
         text.set_value(value);
         text
     }
@@ -329,7 +335,7 @@ mod tests {
         typed(&mut text, &[Key::Char('x')]);
         assert_eq!(text.value(), "", "no focus, no typing");
         assert!(!text.handle(&Event::Paste("x".into())));
-        text.focus(true);
+        text.set_focused(true);
         typed(
             &mut text,
             &[Key::Char('a'), Key::Enter, Key::Char('b'), Key::Left, Key::Backspace],
@@ -398,7 +404,7 @@ mod tests {
         assert_eq!(drawn(&text, 5, 2), "fgh \nij");
         typed(&mut text, &[Key::Ctrl('a')]);
         assert_eq!(drawn(&text, 5, 2), "abcde\nfgh");
-        text.focus(false);
+        text.set_focused(false);
         assert_eq!(drawn(&text, 5, 2), "abcde\nfgh");
         assert_eq!(drawn(&text, 0, 0), "");
     }
@@ -408,7 +414,7 @@ mod tests {
         let empty = TextArea::new().placeholder("notes");
         assert_eq!(drawn(&empty, 10, 1), "notes");
         let mut lit = empty.clone();
-        lit.focus(true);
+        lit.set_focused(true);
         assert_eq!(drawn(&lit, 10, 1), "notes");
         assert_eq!(TextArea::default().size(), Some((20, 3)));
         assert_eq!(focused(&"x".repeat(30)).size(), Some((30, 3)));
