@@ -1,5 +1,6 @@
 //! The terminal itself: its size, its modes, its background colour, and putting everything
-//! back on Ctrl-C. Calls libc directly and shells out to `stty`, to stay dependency-free.
+//! back on Ctrl-C. Calls libc directly, to stay dependency-free, and shells out to `stty` on
+//! the few systems whose termios layout it doesn't know.
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::{Duration, Instant};
@@ -55,20 +56,196 @@ fn can_ask() -> bool {
     io::stdin().is_terminal() && crate::output::is_terminal()
 }
 
-/// Run `stty` against the terminal on stdin. `stty` is used rather than termios structs
-/// because their layout differs between operating systems.
-#[cfg(not(windows))]
-pub(crate) fn stty(args: &[&str]) -> io::Result<String> {
-    use std::process::{Command, Stdio};
-    let out = Command::new("stty")
-        .args(args)
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::null())
-        .output()?;
-    if !out.status.success() {
-        return Err(io::Error::other("stty couldn't configure the terminal"));
+/// The settings of the terminal on stdin, changed straight through termios on the systems
+/// whose layout of it tinsel knows: macOS, and Linux but for MIPS, PowerPC, SPARC and the
+/// like, where its numbers differ. Starting `stty` instead would bring process spawning into
+/// every program and take a few milliseconds each time.
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "arm",
+            target_arch = "aarch64",
+            target_arch = "riscv64"
+        )
+    )
+))]
+mod tty {
+    use std::io;
+
+    #[cfg(target_os = "macos")]
+    mod sys {
+        pub type Flag = std::ffi::c_ulong;
+        pub const VMIN: usize = 16;
+        pub const VTIME: usize = 17;
+        pub const ISIG: Flag = 0x80;
+        pub const ICANON: Flag = 0x100;
+        pub const ECHO: Flag = 0x8;
+        pub const IEXTEN: Flag = 0x400;
+        pub const ICRNL: Flag = 0x100;
+        pub const IXON: Flag = 0x200;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        pub struct Termios {
+            pub iflag: Flag,
+            pub oflag: Flag,
+            pub cflag: Flag,
+            pub lflag: Flag,
+            pub cc: [u8; 20],
+            pub ispeed: Flag,
+            pub ospeed: Flag,
+        }
+
+        const _: () = assert!(size_of::<Termios>() == 72);
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+
+    #[cfg(target_os = "linux")]
+    mod sys {
+        pub type Flag = u32;
+        pub const VMIN: usize = 6;
+        pub const VTIME: usize = 5;
+        pub const ISIG: Flag = 0o1;
+        pub const ICANON: Flag = 0o2;
+        pub const ECHO: Flag = 0o10;
+        pub const IEXTEN: Flag = 0o100000;
+        pub const ICRNL: Flag = 0o400;
+        pub const IXON: Flag = 0o2000;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        pub struct Termios {
+            pub iflag: Flag,
+            pub oflag: Flag,
+            pub cflag: Flag,
+            pub lflag: Flag,
+            pub line: u8,
+            pub cc: [u8; 32],
+            pub ispeed: u32,
+            pub ospeed: u32,
+        }
+
+        const _: () = assert!(size_of::<Termios>() == 60);
+    }
+
+    use sys::*;
+
+    /// The terminal's settings, as they were, to put back.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Saved(Termios);
+
+    pub(crate) fn save() -> io::Result<Saved> {
+        save_on(0)
+    }
+
+    pub(crate) fn restore(saved: &Saved) {
+        let _ = set(0, &saved.0);
+    }
+
+    /// Character-at-a-time input with no echo, reads giving up after 0.1s. `raw` also lets
+    /// Ctrl-C, Ctrl-S, Ctrl-Q, Ctrl-V and Ctrl-O through as bytes, and Return come as `\r`.
+    pub(crate) fn enter(from: &Saved, raw: bool) -> io::Result<()> {
+        set(0, &changed(from.0, raw))
+    }
+
+    pub(super) fn save_on(fd: i32) -> io::Result<Saved> {
+        let mut termios = std::mem::MaybeUninit::<Termios>::uninit();
+        // SAFETY: Termios is laid out as this system's struct termios, which tcgetattr fills
+        // in whole when it succeeds
+        if unsafe { super::tcgetattr(fd, termios.as_mut_ptr().cast()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: filled in by tcgetattr above
+        Ok(Saved(unsafe { termios.assume_init() }))
+    }
+
+    pub(super) fn changed(mut t: Termios, raw: bool) -> Termios {
+        t.lflag &= !(ICANON | ECHO);
+        if raw {
+            t.lflag &= !(ISIG | IEXTEN);
+            t.iflag &= !(IXON | ICRNL);
+        }
+        t.cc[VMIN] = 0;
+        t.cc[VTIME] = 1;
+        t
+    }
+
+    pub(super) fn set(fd: i32, t: &Termios) -> io::Result<()> {
+        // SAFETY: a whole struct termios, laid out as this system's
+        if unsafe { super::tcsetattr(fd, super::TCSANOW, (t as *const Termios).cast()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    impl Saved {
+        #[cfg(test)]
+        pub(super) fn termios(&self) -> Termios {
+            self.0
+        }
+    }
+}
+
+/// [`tty`] through `stty`, where tinsel doesn't know the termios layout.
+#[cfg(all(
+    not(windows),
+    not(any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64",
+                target_arch = "riscv64"
+            )
+        )
+    ))
+))]
+mod tty {
+    use std::io;
+
+    /// The terminal's settings, as `stty -g` gives them.
+    pub(crate) struct Saved(String);
+
+    /// The `stty` settings for raw mode. Beyond echo, line buffering and signals, flow control
+    /// (`ixon`: Ctrl-S and Ctrl-Q) and the extended keys (`iexten`: Ctrl-V and Ctrl-O) are
+    /// turned off, so those keys arrive too and Ctrl-S can't freeze the screen. `icrnl` goes as
+    /// well, so Return comes as the `\r` it is (both `\r` and `\n` read as Enter).
+    pub(super) const RAW: &[&str] = &[
+        "-icanon", "-echo", "-isig", "-ixon", "-iexten", "-icrnl", "min", "0", "time", "1",
+    ];
+    const CBREAK: &[&str] = &["-icanon", "-echo", "min", "0", "time", "1"];
+
+    pub(crate) fn save() -> io::Result<Saved> {
+        stty(&["-g"]).map(Saved)
+    }
+
+    pub(crate) fn restore(saved: &Saved) {
+        let _ = stty(&[&saved.0]);
+    }
+
+    pub(crate) fn enter(_: &Saved, raw: bool) -> io::Result<()> {
+        stty(if raw { RAW } else { CBREAK }).map(drop)
+    }
+
+    /// Run `stty` against the terminal on stdin.
+    pub(super) fn stty(args: &[&str]) -> io::Result<String> {
+        use std::process::{Command, Stdio};
+        let out = Command::new("stty")
+            .args(args)
+            .stdin(Stdio::inherit())
+            .stderr(Stdio::null())
+            .output()?;
+        if !out.status.success() {
+            return Err(io::Error::other("stty couldn't configure the terminal"));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
 }
 
 /// Character-at-a-time input with no echo, read with [`read_some`], for listening to the
@@ -79,7 +256,7 @@ pub(crate) struct Cbreak(());
 
 /// The terminal's settings before cbreak, for whichever [`Cbreak`] is dropped last.
 #[cfg(not(windows))]
-static CBREAK: Holders<Option<String>> = Holders::new(None);
+static CBREAK: Holders<Option<tty::Saved>> = Holders::new(None);
 #[cfg(windows)]
 static CBREAK: Holders<Option<win::Saved>> = Holders::new(None);
 
@@ -88,8 +265,8 @@ impl Cbreak {
         CBREAK.try_hold(|saved| {
             #[cfg(not(windows))]
             {
-                let before = stty(&["-g"])?;
-                stty(&["-icanon", "-echo", "min", "0", "time", "1"])?;
+                let before = tty::save()?;
+                tty::enter(&before, false)?;
                 *saved = Some(before);
             }
             #[cfg(windows)]
@@ -107,7 +284,7 @@ impl Drop for Cbreak {
         CBREAK.let_go(|saved| {
             let Some(saved) = saved.take() else { return };
             #[cfg(not(windows))]
-            let _ = stty(&[&saved]);
+            tty::restore(&saved);
             #[cfg(windows)]
             win::leave_raw(&saved);
         });
@@ -228,26 +405,17 @@ pub(crate) fn answers_queries() -> bool {
 /// lone Esc can be told apart from the start of an arrow key. Undone when dropped.
 pub(crate) struct RawMode {
     #[cfg(not(windows))]
-    saved: String,
+    saved: tty::Saved,
     #[cfg(windows)]
     saved: win::Saved,
 }
-
-/// The `stty` settings for [`RawMode`]. Beyond echo, line buffering and signals, flow
-/// control (`ixon`: Ctrl-S and Ctrl-Q) and the extended keys (`iexten`: Ctrl-V and Ctrl-O) are
-/// turned off, so those keys arrive too and Ctrl-S can't freeze the screen. `icrnl` goes as
-/// well, so Return comes as the `\r` it is (both `\r` and `\n` read as Enter).
-#[cfg(not(windows))]
-const RAW: &[&str] = &[
-    "-icanon", "-echo", "-isig", "-ixon", "-iexten", "-icrnl", "min", "0", "time", "1",
-];
 
 impl RawMode {
     pub(crate) fn enter() -> io::Result<RawMode> {
         #[cfg(not(windows))]
         {
-            let saved = stty(&["-g"])?;
-            stty(RAW)?;
+            let saved = tty::save()?;
+            tty::enter(&saved, true)?;
             Ok(RawMode { saved })
         }
         #[cfg(windows)]
@@ -262,7 +430,7 @@ impl RawMode {
 impl Drop for RawMode {
     fn drop(&mut self) {
         #[cfg(not(windows))]
-        let _ = stty(&[&self.saved]);
+        tty::restore(&self.saved);
         #[cfg(windows)]
         win::leave_raw(&self.saved);
     }
@@ -1409,18 +1577,113 @@ mod tests {
         assert_eq!(parse_osc_color("rgb://"), None);
     }
 
-    #[cfg(not(windows))]
+    /// A new pseudo-terminal: the side a program runs on, and the other end, kept open.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn pty() -> (std::fs::File, std::fs::File) {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        unsafe extern "C" {
+            fn posix_openpt(flags: i32) -> i32;
+            fn grantpt(fd: i32) -> i32;
+            fn unlockpt(fd: i32) -> i32;
+            fn ptsname(fd: i32) -> *const std::ffi::c_char;
+        }
+        // O_RDWR | O_NOCTTY, the same on both
+        let flags = if cfg!(target_os = "macos") {
+            0x2 | 0x20000
+        } else {
+            0o2 | 0o400
+        };
+        // SAFETY: plain calls on a descriptor this function owns
+        unsafe {
+            let main = posix_openpt(flags);
+            assert!(main >= 0 && grantpt(main) == 0 && unlockpt(main) == 0);
+            let name = std::ffi::CStr::from_ptr(ptsname(main)).to_str().unwrap().to_string();
+            let main = std::fs::File::from_raw_fd(main);
+            let side = std::fs::File::options().read(true).write(true).open(name).unwrap();
+            assert!(side.as_raw_fd() >= 0);
+            (side, main)
+        }
+    }
+
+    /// What `stty -a` says of the terminal `side`.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn stty_of(side: &std::fs::File) -> String {
+        let out = std::process::Command::new("stty")
+            .arg("-a")
+            .stdin(side.try_clone().unwrap())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).replace(['\n', ';'], " ")
+    }
+
+    #[cfg(any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64",
+                target_arch = "riscv64"
+            )
+        )
+    ))]
     #[test]
-    fn raw_mode_lets_every_control_key_through() {
-        for flag in ["-isig", "-ixon", "-iexten"] {
-            assert!(RAW.contains(&flag), "{flag}");
+    fn cbreak_and_raw_set_what_stty_would() {
+        use std::os::fd::AsRawFd;
+        let has = |all: &str, flag: &str| all.split_whitespace().any(|w| w == flag);
+        let (side, _main) = pty();
+        let fd = side.as_raw_fd();
+        let before = tty::save_on(fd).unwrap();
+        let fresh = stty_of(&side);
+        for flag in ["icanon", "echo", "isig", "iexten", "ixon", "icrnl"] {
+            assert!(has(&fresh, flag), "{flag} in {fresh}");
         }
-        // stty accepts them all, where there's a terminal to try them on
-        if io::stdin().is_terminal() {
-            let saved = stty(&["-g"]).unwrap();
-            assert!(stty(RAW).is_ok());
-            stty(&[&saved]).unwrap();
+        // cbreak: no line buffering or echo, and reads wait at most 0.1s
+        tty::set(fd, &tty::changed(before.termios(), false)).unwrap();
+        let cbreak = stty_of(&side);
+        for flag in ["-icanon", "-echo", "isig", "iexten", "ixon", "icrnl"] {
+            assert!(has(&cbreak, flag), "{flag} in {cbreak}");
         }
+        let min_time = |all: &str| {
+            let words: Vec<&str> = all.split_whitespace().collect();
+            let after = |name: &str| {
+                words
+                    .windows(3)
+                    .find_map(|w| match w {
+                        [n, "=", v] if *n == name => Some(v.to_string()),
+                        [n, v, _] if *n == name => Some(v.to_string()),
+                        _ => None,
+                    })
+                    .or_else(|| {
+                        words
+                            .iter()
+                            .find_map(|w| w.strip_prefix(&format!("{name}=")[..]).map(str::to_string))
+                    })
+            };
+            (after("min"), after("time"))
+        };
+        assert_eq!(min_time(&cbreak), (Some("0".into()), Some("1".into())), "{cbreak}");
+        // raw: control keys come through too, and Return arrives as \r
+        tty::set(fd, &tty::changed(before.termios(), true)).unwrap();
+        let raw = stty_of(&side);
+        for flag in ["-icanon", "-echo", "-isig", "-iexten", "-ixon", "-icrnl"] {
+            assert!(has(&raw, flag), "{flag} in {raw}");
+        }
+        assert_eq!(min_time(&raw), (Some("0".into()), Some("1".into())), "{raw}");
+        // restored exactly, except PENDIN, which macOS sets itself when leaving cbreak
+        tty::set(fd, &before.termios()).unwrap();
+        let unpended = |all: String| all.replace("-pendin", "pendin");
+        assert_eq!(unpended(stty_of(&side)), unpended(fresh));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn saving_a_file_that_isnt_a_terminal_fails() {
+        use std::os::fd::AsRawFd;
+        let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        assert!(tty::save_on(file.as_raw_fd()).is_err());
     }
 
     #[test]
@@ -1578,12 +1841,6 @@ mod tests {
         // killed by SIGINT, which is what makes a shell stop a loop, rather than exiting 130
         assert_eq!(out.status.signal(), Some(SIGINT), "{} {seen}", out.status);
         assert!(seen.contains("\x1b[?25h"), "{seen}");
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn stty_says_when_it_couldnt() {
-        assert!(stty(&["--no-such-setting"]).is_err());
     }
 
     #[test]
