@@ -5933,27 +5933,6 @@ Only some terminals can send these (see `Key`).
 **Methods**
 
 ```rust
-pub fn modified(key: NamedKey, mods: Mods) -> Key
-```
-
-`key` held with `mods`, as the terminal would send it: the plain variant with no
-modifiers, `Key::BackTab` for Shift-Tab, and `Key::Mod` otherwise.
-
-```rust
-pub fn mods(self) -> Mods
-```
-
-The modifiers held with this key: Ctrl for `Key::Ctrl`, Alt for `Key::Alt`,
-Shift for `Key::BackTab`, none for the rest.
-
-```rust
-pub fn unmodified(self) -> Key
-```
-
-The key with its modifiers let go: Ctrl-← is ←, Alt-b and Ctrl-B are `Char('b')`,
-Shift-Tab is Tab.
-
-```rust
 pub fn parse_sequence(text: &str) -> Vec<Key>
 ```
 
@@ -5982,6 +5961,27 @@ assert_eq!(Key::Esc.symbol(), "⎋");
 assert_eq!(Key::Mod(Mods::CTRL | Mods::SHIFT, NamedKey::Up).symbol(), "⌃⇧↑");
 ```
 
+```rust
+pub fn modified(key: NamedKey, mods: Mods) -> Key
+```
+
+`key` held with `mods`, as the terminal would send it: the plain variant with no
+modifiers, `Key::BackTab` for Shift-Tab, and `Key::Mod` otherwise.
+
+```rust
+pub fn mods(self) -> Mods
+```
+
+The modifiers held with this key: Ctrl for `Key::Ctrl`, Alt for `Key::Alt`,
+Shift for `Key::BackTab`, none for the rest.
+
+```rust
+pub fn unmodified(self) -> Key
+```
+
+The key without its modifiers: Ctrl-← is ←, Alt-b and Ctrl-B are `Char('b')`,
+Shift-Tab is Tab.
+
 ## Mods
 
 `tinsel::app::Mods` · struct
@@ -5990,8 +5990,9 @@ assert_eq!(Key::Mod(Mods::CTRL | Mods::SHIFT, NamedKey::Up).symbol(), "⌃⇧↑
 pub struct Mods(u8)
 ```
 
-Which of Shift, Alt and Ctrl were held, for `Key::Mod` and `Mouse::mods`. Combine
-them with `|`; the constants work in patterns too.
+Which of Shift, Alt and Ctrl were held, for `Key::Mod` and
+`Mouse::mods`. Combine them with `|`; the constants work in
+patterns too.
 
 ```rust
 use tinsel::app::Mods;
@@ -10633,7 +10634,7 @@ As `rank`'s, and `Error::Back` on ← when asked with `.back()`.
 `tinsel::prompt::script` · fn
 
 ```rust
-pub fn script(keys: impl IntoIterator<Item = crate::app::Key>) -> Script
+pub fn script(keys: impl IntoIterator<Item = crate::keys::Key>) -> Script
 ```
 
 Answer the questions asked on this thread from `keys` instead of the keyboard, until the
@@ -10659,7 +10660,7 @@ assert_eq!(prompt::input("Version", None)?, "v2");
 `tinsel::prompt::typed` · fn
 
 ```rust
-pub fn typed(text: &str) -> Vec<crate::app::Key>
+pub fn typed(text: &str) -> Vec<crate::keys::Key>
 ```
 
 The keys to type `text`, one per character.

@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) struct Scripted {
-    keys: std::collections::VecDeque<crate::app::Key>,
+    keys: std::collections::VecDeque<crate::keys::Key>,
     pub(super) answered: Vec<String>,
 }
 
@@ -16,13 +16,13 @@ pub(crate) fn scripted() -> bool {
 }
 
 /// The running script's next key, if there's a script and it has one left.
-pub(crate) fn next_scripted() -> Option<crate::app::Key> {
+pub(crate) fn next_scripted() -> Option<crate::keys::Key> {
     SCRIPT.with(|s| s.borrow_mut().as_mut().and_then(|s| s.keys.pop_front()))
 }
 
-impl From<crate::app::Key> for Key {
-    fn from(key: crate::app::Key) -> Key {
-        use crate::app::{Key as K, NamedKey};
+impl From<crate::keys::Key> for Key {
+    fn from(key: crate::keys::Key) -> Key {
+        use crate::keys::{Key as K, NamedKey};
         match key {
             K::Char(' ') => Key::Space,
             K::Char(c) => Key::Char(c),
@@ -68,7 +68,7 @@ impl From<crate::app::Key> for Key {
 /// assert_eq!(prompt::input("Version", None)?, "v2");
 /// # Ok::<(), prompt::Error>(())
 /// ```
-pub fn script(keys: impl IntoIterator<Item = crate::app::Key>) -> Script {
+pub fn script(keys: impl IntoIterator<Item = crate::keys::Key>) -> Script {
     let keys = keys.into_iter().collect();
     SCRIPT.with(|s| {
         *s.borrow_mut() = Some(Scripted {
@@ -82,8 +82,8 @@ pub fn script(keys: impl IntoIterator<Item = crate::app::Key>) -> Script {
 }
 
 /// The keys to type `text`, one per character.
-pub fn typed(text: &str) -> Vec<crate::app::Key> {
-    text.chars().map(crate::app::Key::Char).collect()
+pub fn typed(text: &str) -> Vec<crate::keys::Key> {
+    text.chars().map(crate::keys::Key::Char).collect()
 }
 
 /// Questions on this thread answered from a list of keys; made by [`script`]. Dropping it
