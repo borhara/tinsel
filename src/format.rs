@@ -44,7 +44,8 @@ fn scaled(n: u64, units: &[&str]) -> String {
     for (i, unit) in units.iter().enumerate() {
         v /= 1000.0;
         let short = format!("{v:.1}");
-        let text = if short.parse::<f64>().is_ok_and(|r| r < 10.0) {
+        // one digit before the decimal point means it's under 10 after rounding
+        let text = if short.len() == 3 {
             short
         } else {
             format!("{v:.0}")
