@@ -162,7 +162,7 @@ function render(item, path) {
       .map((id) => index[id])
       .filter((i) => i && !i.inner.impl.trait && !i.inner.impl.blanket_impl)
       .flatMap((i) => i.inner.impl.items.map((id) => index[id]))
-      .filter((m) => m?.visibility === 'public' && m.span);
+      .filter((m) => m?.visibility === 'public' && m.span && !m.deprecation);
     sub('Methods', methods);
   }
   return out.join('\n');
@@ -213,7 +213,7 @@ function module(id, path) {
       if (target && kind(target) === 'module') module(target.id, path);
       continue;
     }
-    if (!target || !target.span || kind(target) === 'module' || kind(target) === 'impl') continue;
+    if (!target || !target.span || target.deprecation || kind(target) === 'module' || kind(target) === 'impl') continue;
     const item = k === 'use' ? { ...target, name: child.inner.use.name } : target;
     if (path !== 'tinsel::') add(path.slice(0, -2), item, path);
     else {
