@@ -66,6 +66,25 @@ finishes.
 cargo add tinsel
 ```
 
+Everything is on by default. To build in less than half the time, turn off what you don't
+use; messages, tables, trees, charts, spinners, progress bars, markdown and JSON are always
+there:
+
+| feature | what it brings |
+|---|---|
+| `app` | full-screen and inline apps and their widgets, and `anim` |
+| `cli` | `Cli` parsing, `Help`, and tab completion |
+| `live` | `Live` step lists, and the step times, notifications and focus watching they use |
+| `prompt` | the questions and forms in `tinsel::prompt` |
+| `image` | pictures in kitty, Ghostty, Konsole, iTerm2 and WezTerm |
+| `decode` | JPEG and GIF as well as PNG, for kitty (off by default) |
+| `web` | apps on a web page, built for wasm (off by default) |
+
+```bash
+cargo add tinsel --no-default-features                      # a progress bar and a table
+cargo add tinsel --no-default-features -F cli,prompt        # a command line that asks
+```
+
 ---
 
 ## Quickstart

@@ -47,6 +47,29 @@
 //! - **Questions return a [`prompt::Result`],** whose [`prompt::Error`] tells cancelling apart
 //!   from having no terminal.
 //!
+//! # Features
+//!
+//! Everything is on by default. A program that needs less can turn the rest off and build in
+//! well under half the time: messages, tables, trees, charts, spinners, progress bars,
+//! markdown and JSON are always there.
+//!
+//! | feature | what it brings |
+//! |---|---|
+//! | `app` | [`app`] full-screen and inline apps and their widgets, and [`anim`] |
+//! | `cli` | [`Cli`] parsing, [`Help`], and tab completion |
+//! | `live` | [`Live`] step lists, and the step times, notifications and focus watching they use |
+//! | `prompt` | [`prompt`]'s questions and forms |
+//! | `image` | [`image`] pictures in kitty, Ghostty, Konsole, iTerm2 and WezTerm |
+//! | `decode` | JPEG and GIF as well as PNG, for kitty (off by default) |
+//! | `web` | apps on a web page, built for wasm (off by default) |
+//!
+//! ```toml
+//! # a progress bar and a table, nothing else
+//! tinsel = { version = "1", default-features = false }
+//! # a command line that asks questions
+//! tinsel = { version = "1", default-features = false, features = ["cli", "prompt"] }
+//! ```
+//!
 //! # Output for programs, and quiet output
 //!
 //! [`set_output`] switches everything at once: [`Output::Json`] turns every message, step,
