@@ -5869,8 +5869,26 @@ pub enum Key
 A key someone pressed.
 
 Keys pressed on their own are their own variants, so `Key::Up`, `Key::Char('x')` and
-`Key::Ctrl('r')` match as you'd expect. A key held with modifiers comes as one of the
-others:
+`Key::Ctrl('r')` match as you'd expect. For a shortcut held with modifiers, match on
+`Key::unmodified`, which key, and `Key::mods`, what was held with it, rather than on
+the variant it comes as.
+
+```rust
+use tinsel::app::{Key, Mods};
+
+fn shortcut(key: Key) -> Option<&'static str> {
+    match (key.unmodified(), key.mods()) {
+        (Key::Left, m) if m == Mods::CTRL => Some("back a word"),
+        (Key::Tab, m) if m == Mods::SHIFT => Some("previous field"),
+        (Key::Char('x'), m) if m == Mods::CTRL | Mods::ALT => Some("cut"),
+        _ => None,
+    }
+}
+
+assert_eq!(shortcut(Key::BackTab), Some("previous field"));
+```
+
+Underneath, a key held with modifiers comes as one of these:
 
 - Alt (Option on a Mac, where the terminal sends it as Meta) and a character is
   `Key::Alt`: `Key::Alt('b')`.
@@ -5881,9 +5899,6 @@ others:
   Ctrl-Alt-x or Ctrl-1, is `Key::Chord`. Only terminals that speak the kitty keyboard
   protocol (kitty, Ghostty, WezTerm, foot, iTerm2, Alacritty) send these, and in those an
   app also hears Ctrl-I, Ctrl-M and Ctrl-[ as themselves rather than Tab, Enter and Esc.
-
-`Key::mods` and `Key::unmodified` take a key apart, for an app that treats Ctrl-→
-like → or wants to know whether Shift was down whatever the key.
 
 ```rust
 use tinsel::app::{Key, Mods, NamedKey};

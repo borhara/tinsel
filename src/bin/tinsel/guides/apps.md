@@ -27,6 +27,28 @@ to `List`, `Tabs`, `Plot`, `Stat`, `big` text, `hints` and twinkling `Sparkles`.
 is a table with a cursor, for lists you move through. Panels shimmer when focused, and
 lists scroll themselves.
 
+## Keys
+
+`event` gets each key as an `Event::Key`. Plain keys match as themselves, `Key::Up` or
+`Key::Char('q')`. For a shortcut, match on which key and what was held with it, rather
+than on the variant it comes as:
+
+```rust
+use tinsel::app::{Event, Flow, Key, Mods};
+
+fn event(&mut self, event: &Event) -> Flow {
+    if let Event::Key(key) = event {
+        match (key.unmodified(), key.mods()) {
+            (Key::Char('q'), Mods::NONE) => return Flow::Quit,
+            (Key::Left, m) if m == Mods::CTRL => self.back_a_word(),
+            (Key::Tab, m) if m == Mods::SHIFT => self.focus.prev(),
+            _ => {}
+        }
+    }
+    Flow::Continue
+}
+```
+
 ## Forms and menus
 
 `Focus` keeps track of which part has the keys, moved along with Tab. `TextInput`,
