@@ -2120,7 +2120,7 @@ pub fn sort_by(mut self, column: usize) -> Self
 ```
 
 Sort the rows added so far by a column, smallest first. Columns of numbers sort by
-value, understanding units: `900 KB` comes before `1.2 MB`, `45s` before `2m`.
+value, understanding units: `900 KB` comes before `1.2 MB`, `45s` before `1m05s`.
 
 ```rust
 pub fn sort_by_desc(mut self, column: usize) -> Self

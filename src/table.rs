@@ -176,7 +176,7 @@ impl Table {
     }
 
     /// Sort the rows added so far by a column, smallest first. Columns of numbers sort by
-    /// value, understanding units: `900 KB` comes before `1.2 MB`, `45s` before `2m`.
+    /// value, understanding units: `900 KB` comes before `1.2 MB`, `45s` before `1m05s`.
     #[must_use]
     pub fn sort_by(mut self, column: usize) -> Self {
         self.sort(column, false);
@@ -193,11 +193,12 @@ impl Table {
     fn sort(&mut self, column: usize, desc: bool) {
         let numeric = self.column_align(column) == Align::Right;
         let cell = |r: &Row| text::strip_ansi(r.cells.get(column).map_or("", String::as_str));
+        let bytes = numeric && self.rows.iter().any(|r| has_byte_unit(&cell(r)));
         self.rows.sort_by(|a, b| {
             let (a, b) = (cell(a), cell(b));
             let order = if numeric {
                 // cells that aren't numbers go last whichever way round
-                match (parse_number(&a), parse_number(&b)) {
+                match (parse_number(&a, bytes), parse_number(&b, bytes)) {
                     (Some(x), Some(y)) => x.total_cmp(&y),
                     (Some(_), None) => return Ordering::Less,
                     (None, Some(_)) => return Ordering::Greater,
@@ -579,20 +580,22 @@ fn set<T: Clone + Default>(v: &mut Vec<T>, i: usize, value: T) {
 }
 
 /// A cell as a number, scaled by its unit if it has one: `$1,200` → 1200, `1.5 MB` →
-/// 1 500 000, `2m` → 120, `84ms` → 0.084.
-fn parse_number(cell: &str) -> Option<f64> {
-    let s: String = cell
-        .trim()
-        .trim_start_matches('$')
-        .chars()
-        .filter(|&c| c != ',')
-        .collect();
-    let end = s
-        .char_indices()
-        .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+'))))
-        .map_or(s.len(), |(i, _)| i);
-    let value: f64 = s[..end].parse().ok()?;
-    let scale = match s[end..].trim() {
+/// 1 500 000, `2m` → 120, `1m05s` → 65, `84ms` → 0.084. A bare `B` is bytes when `bytes`
+/// says the column has other byte units, and billions otherwise, as [`format::count`]
+/// writes them.
+///
+/// [`format::count`]: crate::format::count
+fn parse_number(cell: &str, bytes: bool) -> Option<f64> {
+    let s = without_marks(cell);
+    let (value, rest) = leading_number(&s)?;
+    let (unit, more) = split_unit(rest);
+    if !more.is_empty() {
+        if let Some(secs) = duration_parts(&s) {
+            return Some(secs);
+        }
+    }
+    let scale = match unit {
+        "B" if !bytes => 1e9,
         "" | "%" | "B" | "s" | "x" | "×" => 1.0,
         "k" | "K" | "KB" | "kB" => 1e3,
         "M" | "MB" => 1e6,
@@ -602,15 +605,75 @@ fn parse_number(cell: &str) -> Option<f64> {
         "MiB" => 1024f64.powi(2),
         "GiB" => 1024f64.powi(3),
         "TiB" => 1024f64.powi(4),
+        _ => seconds(unit).unwrap_or(1.0),
+    };
+    Some(value * scale)
+}
+
+/// Whether a cell's unit is a size in bytes bigger than one, so a bare `B` beside it is bytes.
+fn has_byte_unit(cell: &str) -> bool {
+    let s = without_marks(cell);
+    leading_number(&s).is_some_and(|(_, rest)| {
+        matches!(
+            split_unit(rest).0,
+            "KB" | "kB" | "MB" | "GB" | "TB" | "KiB" | "MiB" | "GiB" | "TiB"
+        )
+    })
+}
+
+/// The cell trimmed, without a leading `$` or thousands commas.
+fn without_marks(cell: &str) -> String {
+    cell.trim()
+        .trim_start_matches('$')
+        .chars()
+        .filter(|&c| c != ',')
+        .collect()
+}
+
+/// The number at the start of `s`, sign and all, and what follows it.
+fn leading_number(s: &str) -> Option<(f64, &str)> {
+    let end = s
+        .char_indices()
+        .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+'))))
+        .map_or(s.len(), |(i, _)| i);
+    Some((s[..end].parse().ok()?, &s[end..]))
+}
+
+/// The unit at the start of `rest`, trimmed, and whatever comes after it from the next digit.
+fn split_unit(rest: &str) -> (&str, &str) {
+    let end = rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len());
+    (rest[..end].trim(), &rest[end..])
+}
+
+/// How many seconds one of a time unit is.
+fn seconds(unit: &str) -> Option<f64> {
+    Some(match unit {
         "ns" => 1e-9,
         "µs" | "us" => 1e-6,
         "ms" => 1e-3,
+        "s" => 1.0,
         "m" | "min" => 60.0,
         "h" => 3600.0,
         "d" => 86400.0,
-        _ => 1.0,
+        _ => return None,
+    })
+}
+
+/// A duration written in parts, as [`format::duration`](crate::format::duration) writes the
+/// long ones: `1m05s`, `2h01m`. `None` unless every part has a time unit.
+fn duration_parts(s: &str) -> Option<f64> {
+    let (sign, mut rest) = match s.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, s.strip_prefix('+').unwrap_or(s)),
     };
-    Some(value * scale)
+    let mut total = 0.0;
+    while !rest.is_empty() {
+        let (value, after) = leading_number(rest)?;
+        let (unit, more) = split_unit(after);
+        total += value * seconds(unit)?;
+        rest = more;
+    }
+    Some(sign * total)
 }
 
 impl fmt::Display for Table {
@@ -676,6 +739,7 @@ mod tests {
 
     #[test]
     fn numbers_understand_units() {
+        let parse_number = |cell| parse_number(cell, true);
         assert_eq!(parse_number("$1,200"), Some(1200.0));
         assert_eq!(parse_number("1.5 MB"), Some(1.5e6));
         assert!(parse_number("900 KB") < parse_number("1.2 MB"));
@@ -683,6 +747,36 @@ mod tests {
         assert_eq!(parse_number("84ms"), Some(0.084));
         assert_eq!(parse_number("-3"), Some(-3.0));
         assert_eq!(parse_number("n/a"), None);
+    }
+
+    #[test]
+    fn numbers_read_as_tinsel_formats_them() {
+        use crate::format;
+        use std::time::Duration;
+        let secs = |s| parse_number(&format::duration(Duration::from_secs(s)), false);
+        assert_eq!(secs(65), Some(65.0));
+        assert_eq!(secs(7260), Some(7260.0));
+        assert!(secs(59) < secs(65) && secs(65) < secs(7260));
+        assert_eq!(parse_number("-1m30s", false), Some(-90.0));
+        assert_eq!(parse_number("3 apples 2", false), Some(3.0));
+        // B next to counts means billions, next to sizes it means bytes
+        assert!(parse_number(&format::count(999_000_000), false) < parse_number(&format::count(1_200_000_000), false));
+        assert_eq!(parse_number("999 B", true), Some(999.0));
+        let sorted = |cells: [&str; 3]| {
+            let mut table = Table::new(["n"]);
+            for c in cells {
+                table = table.row([c]);
+            }
+            table
+                .sort_by(0)
+                .rows
+                .iter()
+                .map(|r| r.cells[0].clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(["1.2B", "999M", "5k"]), ["5k", "999M", "1.2B"]);
+        assert_eq!(sorted(["1.2 KB", "999 B", "2 MB"]), ["999 B", "1.2 KB", "2 MB"]);
+        assert_eq!(sorted(["1m05s", "2h01m", "59.0s"]), ["59.0s", "1m05s", "2h01m"]);
     }
 
     #[test]
@@ -727,7 +821,7 @@ mod tests {
             ("3 apples", 3.0),
         ];
         for (cell, want) in cases {
-            assert_eq!(parse_number(cell), Some(want), "{cell}");
+            assert_eq!(parse_number(cell, true), Some(want), "{cell}");
         }
     }
 
