@@ -223,7 +223,7 @@ fn middle_snake<T: PartialEq>(a: &[T], b: &[T]) -> (usize, usize, usize, usize) 
 /// use tinsel::Code;
 ///
 /// let src = "fn main() {\n    run();\n}";
-/// let excerpt = Code::new(src).first_line(12).highlight(13);
+/// let excerpt = Code::new(src).first_line(12).highlight_line(13);
 /// excerpt.print();
 /// assert!(excerpt.lines().plain().contains("13 ›     run();"));
 /// ```
@@ -270,7 +270,7 @@ impl Code {
         // saturating, so a huge line or context takes the rest of the file rather than overflowing
         let count = line.saturating_add(context).saturating_add(1).saturating_sub(first);
         let excerpt: Vec<&str> = file.lines().skip(first - 1).take(count).collect();
-        Code::new(excerpt.join("\n")).first_line(first).highlight(line)
+        Code::new(excerpt.join("\n")).first_line(first).highlight_line(line)
     }
 
     /// Number the first line of the excerpt as `n`, as when showing lines from inside a file.
@@ -282,9 +282,16 @@ impl Code {
 
     /// Mark line `n` (in the same numbering as the gutter).
     #[must_use]
-    pub fn highlight(mut self, n: usize) -> Self {
+    pub fn highlight_line(mut self, n: usize) -> Self {
         self.highlight = Some(n);
         self
+    }
+
+    /// The old name for [`highlight_line`](Code::highlight_line).
+    #[deprecated(since = "1.4.0", note = "renamed to highlight_line")]
+    #[must_use]
+    pub fn highlight(self, n: usize) -> Self {
+        self.highlight_line(n)
     }
 
     /// Name the file the excerpt comes from, shown above it with the marked line's number.
@@ -519,12 +526,12 @@ mod tests {
     #[test]
     fn carets_line_up_after_tabs() {
         crate::set_color_mode(ColorMode::None);
-        let out = Code::new("\tx = 1").highlight(1).caret(2, 1, "").lines().plain();
+        let out = Code::new("\tx = 1").highlight_line(1).caret(2, 1, "").lines().plain();
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "  1 ›         x = 1");
         assert_eq!(lines[1], "    │         ^");
         // a tab under the carets is as wide as the spaces it reaches
-        let out = Code::new("a\tb").highlight(1).caret(2, 1, "").lines().plain();
+        let out = Code::new("a\tb").highlight_line(1).caret(2, 1, "").lines().plain();
         assert!(out.ends_with("│  ^^^^^^^"), "{out}");
     }
 
@@ -546,9 +553,9 @@ mod tests {
     #[test]
     fn carets_underline_wide_characters_in_full() {
         crate::set_color_mode(ColorMode::None);
-        let out = Code::new("名前 = 1").highlight(1).caret(1, 2, "").lines().plain();
+        let out = Code::new("名前 = 1").highlight_line(1).caret(1, 2, "").lines().plain();
         assert!(out.lines().last().unwrap().ends_with("│ ^^^^"), "{out}");
-        let out = Code::new("ab").highlight(1).caret(2, 3, "").lines().plain();
+        let out = Code::new("ab").highlight_line(1).caret(2, 3, "").lines().plain();
         assert!(out.lines().last().unwrap().ends_with("│  ^^^"), "{out}");
     }
 

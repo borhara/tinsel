@@ -2393,7 +2393,7 @@ the part that matters: the shape compilers use for errors.
 use tinsel::Code;
 
 let src = "fn main() {\n    run();\n}";
-let excerpt = Code::new(src).first_line(12).highlight(13);
+let excerpt = Code::new(src).first_line(12).highlight_line(13);
 excerpt.print();
 assert!(excerpt.lines().plain().contains("13 ›     run();"));
 ```
@@ -2430,7 +2430,7 @@ pub fn first_line(mut self, n: usize) -> Self
 Number the first line of the excerpt as `n`, as when showing lines from inside a file.
 
 ```rust
-pub fn highlight(mut self, n: usize) -> Self
+pub fn highlight_line(mut self, n: usize) -> Self
 ```
 
 Mark line `n` (in the same numbering as the gutter).

@@ -202,7 +202,7 @@ fn diff_shows_removal_before_addition() {
 #[test]
 fn code_marks_the_highlighted_line() {
     plain();
-    let c = Code::new("one\ntwo\nthree").first_line(9).highlight(10);
+    let c = Code::new("one\ntwo\nthree").first_line(9).highlight_line(10);
     assert_eq!(
         c.lines().plain(),
         [" 9 │ one", "10 › two", "11 │ three"]
@@ -365,7 +365,7 @@ fn code_puts_a_caret_under_the_column() {
 fn report_shows_code_before_the_hint() {
     plain();
     let report = Report::new("bad config")
-        .code(Code::new("x = ?").highlight(1))
+        .code(Code::new("x = ?").highlight_line(1))
         .hint("fix it");
     assert_eq!(
         report.lines().plain(),

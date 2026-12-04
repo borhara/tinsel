@@ -706,7 +706,7 @@ fn diff_section() {
 
 fn code_section() {
     let src = "fn main() {\n    let live = Live::new(\"deploy\", target);\n    let build = live.step(\"Build\");\n    build.start();\n}";
-    Code::new(src).first_line(12).highlight(14).lang("rust").print();
+    Code::new(src).first_line(12).highlight_line(14).lang("rust").print();
     println!();
     let config = "[deploy]\nregion = \"eu-west-2\"\nmemory = 5l2\n";
     Code::around(config, 3, 1)
