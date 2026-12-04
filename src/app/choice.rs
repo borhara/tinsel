@@ -182,12 +182,18 @@ impl Radio {
     }
 
     /// Which option a click at `x`, `y` lands on, for a radio drawn at `area`.
-    pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
+    pub fn option_at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
         if !area.contains(x, y) {
             return None;
         }
         let i = y - area.y;
         (i < self.options.len()).then_some(i)
+    }
+
+    /// The old name for [`option_at`](Radio::option_at).
+    #[deprecated(since = "1.4.0", note = "renamed to option_at")]
+    pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
+        self.option_at(area, x, y)
     }
 }
 
@@ -391,9 +397,9 @@ mod tests {
         assert!(!Radio::handle(&mut at, 0, &Event::Key(Key::Down)));
         let radio = Radio::new(["a", "b"]);
         let area = Rect::new(0, 4, 5, 3);
-        assert_eq!(radio.at(area, 1, 5), Some(1));
-        assert_eq!(radio.at(area, 1, 6), None);
-        assert_eq!(radio.at(area, 1, 2), None);
+        assert_eq!(radio.option_at(area, 1, 5), Some(1));
+        assert_eq!(radio.option_at(area, 1, 6), None);
+        assert_eq!(radio.option_at(area, 1, 2), None);
     }
 
     #[test]

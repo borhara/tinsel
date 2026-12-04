@@ -4168,7 +4168,7 @@ at a time, going round at the ends, Home and End to the first and last. Returns
 whether the choice changed.
 
 ```rust
-pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize>
+pub fn option_at(&self, area: Rect, x: usize, y: usize) -> Option<usize>
 ```
 
 Which option a click at `x`, `y` lands on, for a radio drawn at `area`.
