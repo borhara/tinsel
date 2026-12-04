@@ -2801,7 +2801,8 @@ print.
 **Errors**
 
 A `CliError` for a flag, command or argument that isn't known, an option without
-its value, a needed argument left out, or `--help` and `--version`.
+its value, a needed argument left out, an argument that isn't valid UTF-8, or `--help`
+and `--version`.
 
 ## CliError
 
@@ -2901,6 +2902,12 @@ BadValue(String),
 ```
 
 An option's value that didn't parse as what was asked for.
+
+```rust
+NotUtf8(String),
+```
+
+An argument that isn't valid UTF-8, as near as it can be shown.
 
 ## Shell
 

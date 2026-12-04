@@ -282,16 +282,17 @@ impl Cli {
     /// # Errors
     ///
     /// A [`CliError`] for a flag, command or argument that isn't known, an option without
-    /// its value, a needed argument left out, or `--help` and `--version`.
+    /// its value, a needed argument left out, an argument that isn't valid UTF-8, or `--help`
+    /// and `--version`.
     pub fn try_parse_from<I, S>(&self, args: I) -> Result<Args, CliError>
     where
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
-        let args: Vec<String> = args
+        let args = args
             .into_iter()
-            .map(|a| a.into().to_string_lossy().into_owned())
-            .collect();
+            .map(|a| a.into().into_string().map_err(|a| self.not_utf8(&a)))
+            .collect::<Result<Vec<String>, CliError>>()?;
         let mut levels = vec![(self, Args::new(self))];
         self.parse_into(&args, &mut levels, &self.name)?;
         // nest each subcommand's Args inside its parent's
@@ -450,6 +451,13 @@ impl Cli {
         };
         let report = Report::new(format!("there's no {name} flag")).hint(hint);
         CliError::new(CliErrorKind::UnknownFlag(name.into()), self.help_as(path)).report(report)
+    }
+
+    fn not_utf8(&self, arg: &std::ffi::OsStr) -> CliError {
+        let shown = arg.to_string_lossy().into_owned();
+        let report = Report::new(format!("“{shown}” isn't valid UTF-8"))
+            .hint(format!("{} only takes arguments that are text", self.name));
+        CliError::new(CliErrorKind::NotUtf8(shown), self.help_as(&self.name)).report(report)
     }
 
     fn unknown_command(&self, word: &str, path: &str) -> CliError {
@@ -667,6 +675,8 @@ pub enum CliErrorKind {
     UnexpectedArg(String),
     /// An option's value that didn't parse as what was asked for.
     BadValue(String),
+    /// An argument that isn't valid UTF-8, as near as it can be shown.
+    NotUtf8(String),
 }
 
 /// Why the arguments couldn't be read, or that someone asked for `--help` or `--version`.
@@ -950,6 +960,17 @@ mod tests {
         assert!(matches!(err.kind(), CliErrorKind::Version(v) if v == "git 1.0"));
         let report = hint(&cli, &["remote", "add", "--verbos"]);
         assert!(report.contains("did you mean --verbose?"), "{report}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn arguments_that_arent_utf8_are_a_mistake_not_mangled() {
+        use std::os::unix::ffi::OsStringExt;
+        let cli = Cli::new("x", "y").arg("<PATH>", "path");
+        let bad = OsString::from_vec(b"caf\xe9.txt".to_vec());
+        let err = cli.try_parse_from([bad]).unwrap_err();
+        assert_eq!(err.kind(), &CliErrorKind::NotUtf8("caf\u{fffd}.txt".into()));
+        assert!(err.to_string().contains("isn't valid UTF-8"), "{err}");
     }
 
     #[test]
