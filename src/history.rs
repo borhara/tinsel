@@ -3,9 +3,11 @@
 //! One small text file per program in the user's cache directory
 //! (`$XDG_CACHE_HOME/tinsel` or `~/.cache/tinsel`), a line per step:
 //! `deploy › Build package<TAB>41.2 39.8 44.0`. The last few runs are kept, and the
-//! estimate is their median, so one unusually slow run doesn't throw it off.
+//! estimate is their median, so one unusually slow run doesn't throw it off. A step that
+//! hasn't run for a while is marked with how many saves it has missed (`~3`), and forgotten
+//! after [`FORGET`], so a label with a build number in it doesn't stay for ever.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -19,6 +21,8 @@ use crate::table::{Align, Table};
 use crate::{format, sparkline};
 
 const KEEP: usize = 10;
+/// How many saves in a row a step can miss before it's forgotten.
+const FORGET: u32 = 50;
 
 // 0 = up to TINSEL_NO_HISTORY, 1 = on, 2 = off
 static ENABLED: AtomicU8 = AtomicU8::new(0);
@@ -38,7 +42,10 @@ pub fn set_history(on: bool) {
 pub(crate) struct History {
     path: PathBuf,
     runs: BTreeMap<String, Vec<f64>>,
-    dirty: bool,
+    /// How many saves in a row each step has missed, as read.
+    missed: BTreeMap<String, u32>,
+    /// The steps recorded since loading.
+    recorded: BTreeSet<String>,
 }
 
 impl History {
@@ -56,11 +63,12 @@ impl History {
     /// The history for a program, kept in `dir`.
     fn load(dir: &Path, app: &str) -> History {
         let path = dir.join(format!("{}.tsv", sanitize(app)));
-        let runs = std::fs::read_to_string(&path).map(|s| parse(&s)).unwrap_or_default();
+        let (runs, missed) = std::fs::read_to_string(&path).map(|s| parse(&s)).unwrap_or_default();
         History {
             path,
             runs,
-            dirty: false,
+            missed,
+            recorded: BTreeSet::new(),
         }
     }
 
@@ -71,7 +79,8 @@ impl History {
         History {
             path: PathBuf::new(),
             runs: BTreeMap::new(),
-            dirty: false,
+            missed: BTreeMap::new(),
+            recorded: BTreeSet::new(),
         }
     }
 
@@ -103,18 +112,19 @@ impl History {
         if !plausible(secs) {
             return;
         }
-        let runs = self.runs.entry(clean(key)).or_default();
+        let key = clean(key);
+        let runs = self.runs.entry(key.clone()).or_default();
         runs.push(secs);
         if runs.len() > KEEP {
             runs.drain(..runs.len() - KEEP);
         }
-        self.dirty = true;
+        self.recorded.insert(key);
     }
 
     /// Write the history back, if anything was recorded. Written to a temporary file and
     /// renamed into place, so a crash never leaves half a file.
     pub(crate) fn save(&self) {
-        if !self.dirty {
+        if self.recorded.is_empty() {
             return;
         }
         let Some(dir) = self.path.parent() else { return };
@@ -124,9 +134,21 @@ impl History {
         let body: String = self
             .runs
             .iter()
-            .map(|(key, runs)| {
-                let runs: Vec<String> = runs.iter().map(|r| format!("{r:.2}")).collect();
-                format!("{key}\t{}\n", runs.join(" "))
+            .filter_map(|(key, runs)| {
+                let missed = if self.recorded.contains(key) {
+                    0
+                } else {
+                    self.missed.get(key).copied().unwrap_or(0) + 1
+                };
+                if missed > FORGET {
+                    return None;
+                }
+                let mut line: Vec<String> = runs.iter().map(|r| format!("{r:.2}")).collect();
+                // not a number, so older versions of tinsel just skip it
+                if missed > 0 {
+                    line.push(format!("~{missed}"));
+                }
+                Some(format!("{key}\t{}\n", line.join(" ")))
             })
             .collect();
         let tmp = self.path.with_extension(format!("tsv.{}", std::process::id()));
@@ -271,18 +293,22 @@ fn plausible(secs: f64) -> bool {
     (0.0..1e9).contains(&secs)
 }
 
-fn parse(body: &str) -> BTreeMap<String, Vec<f64>> {
-    body.lines()
-        .filter_map(|line| {
-            let (key, runs) = line.split_once('\t')?;
-            let runs: Vec<f64> = runs
-                .split_whitespace()
-                .filter_map(|r| r.parse().ok())
-                .filter(|&r| plausible(r))
-                .collect();
-            Some((key.to_string(), runs))
-        })
-        .collect()
+/// Each step's runs, and how many saves in a row it has missed where that isn't none.
+fn parse(body: &str) -> (BTreeMap<String, Vec<f64>>, BTreeMap<String, u32>) {
+    let mut runs = BTreeMap::new();
+    let mut missed = BTreeMap::new();
+    for line in body.lines() {
+        let Some((key, times)) = line.split_once('\t') else {
+            continue;
+        };
+        let words = times.split_whitespace();
+        if let Some(n) = words.clone().find_map(|w| w.strip_prefix('~')?.parse().ok()) {
+            missed.insert(key.to_string(), n);
+        }
+        let times = words.filter_map(|r| r.parse().ok()).filter(|&r| plausible(r));
+        runs.insert(key.to_string(), times.collect());
+    }
+    (runs, missed)
 }
 
 #[cfg(test)]
@@ -317,14 +343,40 @@ mod tests {
 
     #[test]
     fn reads_what_it_writes() {
-        let parsed = parse("deploy › Build\t41.20 39.80\nbroken line\n");
+        let (parsed, _) = parse("deploy › Build\t41.20 39.80\nbroken line\n");
         assert_eq!(parsed["deploy › Build"], vec![41.2, 39.8]);
         assert_eq!(parsed.len(), 1);
     }
 
     #[test]
+    fn steps_that_stop_running_are_forgotten() {
+        let dir = scratch_dir("forget");
+        let mut h = History::load(&dir, "x");
+        h.record("x › build 1", 1.0);
+        h.record("x › test", 2.0);
+        h.save();
+        for _ in 0..FORGET {
+            let mut h = History::load(&dir, "x");
+            h.record("x › test", 2.0);
+            h.save();
+        }
+        let body = std::fs::read_to_string(dir.join("x.tsv")).unwrap();
+        assert!(body.contains(&format!("x › build 1\t1.00 ~{FORGET}\n")), "{body}");
+        assert_eq!(History::load(&dir, "x").estimate("x › build 1"), Some(1.0));
+        let mut h = History::load(&dir, "x");
+        h.record("x › test", 2.0);
+        h.save();
+        let body = std::fs::read_to_string(dir.join("x.tsv")).unwrap();
+        assert!(
+            !body.contains("build 1") && body.contains("x › test\t2.00 2.00"),
+            "{body}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn times_that_cant_be_durations_are_left_out() {
-        let parsed = parse("Build\tinf -1 NaN 1e400 1e300 2.5 -0\n");
+        let (parsed, _) = parse("Build\tinf -1 NaN 1e400 1e300 2.5 -0\n");
         assert_eq!(parsed["Build"], vec![2.5, -0.0]);
         let mut h = history();
         h.record("Build", f64::INFINITY);
