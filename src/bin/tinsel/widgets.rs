@@ -138,7 +138,7 @@ impl Gallery {
 
     fn sync_focus(&mut self) {
         self.name.set_focused(self.focus.is(Field::Name));
-        self.region.focus(self.focus.is(Field::Region));
+        self.region.set_focused(self.focus.is(Field::Region));
     }
 
     /// Something picked from the menus tab's menus, bar or palette.

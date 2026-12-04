@@ -4097,7 +4097,7 @@ pub fn set_selected(&mut self, index: usize)
 Choose option `index`.
 
 ```rust
-pub fn focus(&mut self, focused: bool)
+pub fn set_focused(&mut self, focused: bool)
 ```
 
 Whether it has the keys, which lights it up. Losing the focus closes it.

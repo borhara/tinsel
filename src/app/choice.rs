@@ -277,11 +277,17 @@ impl Dropdown {
     }
 
     /// Whether it has the keys, which lights it up. Losing the focus closes it.
-    pub fn focus(&mut self, focused: bool) {
+    pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
             self.menu = None;
         }
+    }
+
+    /// The old name for [`set_focused`](Dropdown::set_focused).
+    #[deprecated(since = "1.4.0", note = "renamed to set_focused")]
+    pub fn focus(&mut self, focused: bool) {
+        self.set_focused(focused);
     }
 
     /// Whether the list is down, and taking every event.
@@ -401,7 +407,7 @@ mod tests {
         assert!(!down.is_open());
         assert_eq!(down.value(), "b");
         down.handle(&Event::Key(Key::Char(' ')));
-        down.focus(false);
+        down.set_focused(false);
         assert!(!down.is_open(), "losing the focus closes it");
     }
 
