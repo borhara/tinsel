@@ -221,7 +221,7 @@ impl App for Dashboard {
     fn view(&self, frame: &mut Frame) {
         let t = frame.time();
         // the gauges wobble and the title shimmers, and new readings keep coming in
-        frame.animate_at(20);
+        frame.animate_fps(20);
         frame.redraw_at(self.sampled + SAMPLE_EVERY);
         let [header, body, footer] = frame.area().rows([Fixed(3), Fill(1), Fixed(1)]);
 

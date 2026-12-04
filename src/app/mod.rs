@@ -64,7 +64,7 @@
 //!
 //! - [`Frame::animate`] while something moves, for the next frame at the app's full
 //!   [`fps`](App::fps);
-//! - [`Frame::animate_at`] for ambient animation (stars twinkling, a light running round a
+//! - [`Frame::animate_fps`] for ambient animation (stars twinkling, a light running round a
 //!   border) at a slower rate, which rests while the terminal is in the background and is
 //!   timed by [`Frame::ambient_time`], a clock that rests with it;
 //! - [`Frame::redraw_in`] and [`Frame::redraw_at`] for something that changes at a known
@@ -167,7 +167,7 @@ pub enum Event {
     Paste(String),
     /// The mouse was clicked or scrolled (only if [`App::mouse`] says so).
     Mouse(Mouse),
-    /// Time passed: a frame asked for with [`Frame::animate`], [`Frame::animate_at`],
+    /// Time passed: a frame asked for with [`Frame::animate`], [`Frame::animate_fps`],
     /// [`Frame::redraw_in`] or [`Frame::redraw_at`] is due, and is drawn straight after.
     /// None arrive while nothing asks.
     Tick,
@@ -214,7 +214,7 @@ pub trait App {
     }
 
     /// The most frames a second to draw: the rate of [`Frame::animate`], and the most any
-    /// [`Frame::animate_at`] gets. [`tinsel::fps`](crate::fps) unless changed. It's asked
+    /// [`Frame::animate_fps`] gets. [`tinsel::fps`](crate::fps) unless changed. It's asked
     /// again after every frame, so an app can change it as it goes.
     fn fps(&self) -> u32 {
         crate::fps()
@@ -2248,7 +2248,7 @@ pub(crate) mod tests {
         fn view(&self, frame: &mut Frame) {
             self.frames.set(self.frames.get() + 1);
             if self.ambient {
-                frame.animate_at(200);
+                frame.animate_fps(200);
             }
             if let Some(at) = self.at {
                 frame.redraw_at(at);

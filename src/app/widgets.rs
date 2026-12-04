@@ -47,7 +47,7 @@ pub(super) const SPARKLE_FPS: u32 = 15;
 pub trait Widget {
     /// Draw into `area` of `frame`. `area` is already clipped to the screen. A widget that
     /// moves asks for the frames it needs, with [`Frame::animate`] or
-    /// [`Frame::animate_at`], so whoever draws it needn't.
+    /// [`Frame::animate_fps`], so whoever draws it needn't.
     fn render(&self, area: Rect, frame: &mut Frame);
 
     /// How many columns and rows it would like, as `(width, height)` like every size in tinsel,
@@ -572,7 +572,7 @@ impl Widget for Panel<'_> {
         let (w, h, t) = (area.width, area.height, frame.ambient_time());
         if self.focused {
             // the light running round the border
-            frame.animate_at(GLINT_FPS);
+            frame.animate_fps(GLINT_FPS);
         }
         let perimeter = 2 * (w - 1) + 2 * (h - 1);
         let glint = (t * 18.0).rem_euclid(perimeter as f64) as f32;
@@ -1299,7 +1299,7 @@ impl Widget for Loading {
         if area.is_empty() {
             return;
         }
-        frame.animate_at(BUSY_FPS);
+        frame.animate_fps(BUSY_FPS);
         let lines = self.lines(frame.ambient_time(), area.width);
         if !self.centered {
             for (row, line) in lines.iter().enumerate() {
@@ -1339,7 +1339,7 @@ impl Widget for crate::Spinner {
         if area.is_empty() {
             return;
         }
-        frame.animate_at(BUSY_FPS);
+        frame.animate_fps(BUSY_FPS);
         frame.print(area, 0, &self.frame(frame.ambient_time()).to_string());
     }
 
@@ -1546,7 +1546,7 @@ impl Widget for Sparkles {
         if area.is_empty() {
             return;
         }
-        frame.animate_at(SPARKLE_FPS);
+        frame.animate_fps(SPARKLE_FPS);
         let t = frame.ambient_time();
         if self.wander {
             return wander(self.density, area, frame, t);

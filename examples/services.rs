@@ -243,7 +243,7 @@ impl Dashboard {
 
     fn header(&self, frame: &mut Frame, area: app::Rect) {
         let t = frame.ambient_time();
-        frame.animate_at(10);
+        frame.animate_fps(10);
         let title = Line::new().push(palette::ROSE, "✦ ").append(shimmer("services", t));
         frame.render(area, title);
         let tabs = self.environments();
@@ -394,7 +394,7 @@ impl Dashboard {
 
     fn footer(&self, frame: &mut Frame, area: app::Rect) {
         let status = if self.loading {
-            frame.animate_at(30);
+            frame.animate_fps(30);
             format!("{} refreshing", Spinner::Sparkle.frame(frame.ambient_time()))
         } else {
             String::new()

@@ -18,7 +18,7 @@ impl Wants {
         self.motion = true;
     }
 
-    pub(crate) fn animate_at(&mut self, fps: u32) {
+    pub(crate) fn animate_fps(&mut self, fps: u32) {
         let fps = fps.clamp(1, 240);
         self.ambient = Some(self.ambient.map_or(fps, |was| was.max(fps)));
     }
@@ -108,13 +108,13 @@ mod tests {
     #[test]
     fn ambient_animation_runs_slower_and_rests_in_the_background() {
         let mut wants = Wants::default();
-        wants.animate_at(10);
-        wants.animate_at(4);
+        wants.animate_fps(10);
+        wants.animate_fps(4);
         assert_eq!(wants.ambient, Some(10), "the fastest asked for wins");
         assert_eq!(next_frame(wants, 2.0, 60, true), Some(2.1));
         assert_eq!(next_frame(wants, 2.0, 60, false), None);
         // never quicker than the app draws at all
-        wants.animate_at(120);
+        wants.animate_fps(120);
         assert_eq!(next_frame(wants, 0.0, 20, true), Some(0.05));
         // motion and ambient together: whichever comes first
         wants.animate();
@@ -129,7 +129,7 @@ mod tests {
         wants.redraw_at(90.0);
         assert_eq!(wants.at, Some(60.0), "the earliest asked for wins");
         assert_eq!(next_frame(wants, 1.0, 60, false), Some(60.0));
-        wants.animate_at(1);
+        wants.animate_fps(1);
         assert_eq!(next_frame(wants, 1.0, 60, true), Some(2.0));
         assert_eq!(next_frame(wants, 1.0, 60, false), Some(60.0));
         // a moment already gone is due at once

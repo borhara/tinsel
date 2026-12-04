@@ -3716,7 +3716,7 @@ nothing, unless the last frame asked to be drawn again:
 
 - `Frame::animate` while something moves, for the next frame at the app's full
   `fps`;
-- `Frame::animate_at` for ambient animation (stars twinkling, a light running round a
+- `Frame::animate_fps` for ambient animation (stars twinkling, a light running round a
   border) at a slower rate, which rests while the terminal is in the background and is
   timed by `Frame::ambient_time`, a clock that rests with it;
 - `Frame::redraw_in` and `Frame::redraw_at` for something that changes at a known
@@ -4976,7 +4976,7 @@ pub fn ambient_time(&self) -> f64
 
 Seconds on the ambient clock, for animation that only decorates (twinkling stars, a
 light running round a border): the app's clock, standing still while the terminal is
-in the background. Ambient animation pauses then, as `animate_at`
+in the background. Ambient animation pauses then, as `animate_fps`
 says, and this clock lets it carry on from where it was when focus comes back rather
 than jumping ahead. The same as `time` until focus first goes.
 
@@ -5006,7 +5006,7 @@ assert!(frame.wants_redraw());
 ```
 
 ```rust
-pub fn animate_at(&mut self, fps: u32)
+pub fn animate_fps(&mut self, fps: u32)
 ```
 
 Ask for another frame `fps` times a second, for ambient animation: something that
@@ -5023,7 +5023,7 @@ pub fn redraw_in(&mut self, seconds: f64)
 
 Ask to be drawn again `seconds` from this frame's `time`, whether
 anything happens or not: for something that changes on its own, like a countdown.
-Unlike `animate_at`, it comes even while the terminal is in the
+Unlike `animate_fps`, it comes even while the terminal is in the
 background. The earliest moment asked for in a frame wins.
 
 ```rust
@@ -5049,7 +5049,7 @@ pub fn wants_redraw(&self) -> bool
 ```
 
 Whether anything drawn in this frame asked for another one, with
-`animate`, `animate_at`,
+`animate`, `animate_fps`,
 `redraw_in` or `redraw_at`: for tests that
 check an app rests when nothing changes.
 
@@ -8226,7 +8226,7 @@ fn render(&self, area: Rect, frame: &mut Frame)
 
 Draw into `area` of `frame`. `area` is already clipped to the screen. A widget that
 moves asks for the frames it needs, with `Frame::animate` or
-`Frame::animate_at`, so whoever draws it needn't.
+`Frame::animate_fps`, so whoever draws it needn't.
 
 ```rust
 fn size(&self) -> Option<(usize, usize)>
@@ -8328,7 +8328,7 @@ The mouse was clicked or scrolled (only if `App::mouse` says so).
 Tick,
 ```
 
-Time passed: a frame asked for with `Frame::animate`, `Frame::animate_at`,
+Time passed: a frame asked for with `Frame::animate`, `Frame::animate_fps`,
 `Frame::redraw_in` or `Frame::redraw_at` is due, and is drawn straight after.
 None arrive while nothing asks.
 
@@ -8410,7 +8410,7 @@ fn fps(&self) -> u32
 ```
 
 The most frames a second to draw: the rate of `Frame::animate`, and the most any
-`Frame::animate_at` gets. `tinsel::fps` unless changed. It's asked
+`Frame::animate_fps` gets. `tinsel::fps` unless changed. It's asked
 again after every frame, so an app can change it as it goes.
 
 ```rust

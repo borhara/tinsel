@@ -285,7 +285,7 @@ impl Widget for Toasts {
             if now - toast.at < f64::from(SLIDE) || now >= leaving {
                 frame.animate();
             } else {
-                frame.animate_at(COUNTDOWN_FPS);
+                frame.animate_fps(COUNTDOWN_FPS);
                 frame.redraw_at(leaving);
             }
             // small once it's known to be within the toast's life

@@ -955,7 +955,7 @@ impl Frame {
 
     /// Seconds on the ambient clock, for animation that only decorates (twinkling stars, a
     /// light running round a border): the app's clock, standing still while the terminal is
-    /// in the background. Ambient animation pauses then, as [`animate_at`](Frame::animate_at)
+    /// in the background. Ambient animation pauses then, as [`animate_fps`](Frame::animate_fps)
     /// says, and this clock lets it carry on from where it was when focus comes back rather
     /// than jumping ahead. The same as [`time`](Frame::time) until focus first goes.
     ///
@@ -993,13 +993,19 @@ impl Frame {
     /// with [`ambient_time`](Frame::ambient_time) so it doesn't jump then. The fastest rate
     /// asked for in a frame wins, and it's never faster than the app's
     /// [`fps`](super::App::fps).
+    pub fn animate_fps(&mut self, fps: u32) {
+        self.wants.animate_fps(fps);
+    }
+
+    /// The old name for [`animate_fps`](Frame::animate_fps).
+    #[deprecated(since = "1.4.0", note = "renamed to animate_fps")]
     pub fn animate_at(&mut self, fps: u32) {
-        self.wants.animate_at(fps);
+        self.animate_fps(fps)
     }
 
     /// Ask to be drawn again `seconds` from this frame's [`time`](Frame::time), whether
     /// anything happens or not: for something that changes on its own, like a countdown.
-    /// Unlike [`animate_at`](Frame::animate_at), it comes even while the terminal is in the
+    /// Unlike [`animate_fps`](Frame::animate_fps), it comes even while the terminal is in the
     /// background. The earliest moment asked for in a frame wins.
     pub fn redraw_in(&mut self, seconds: f64) {
         self.wants.redraw_at(self.time + seconds.max(0.0));
@@ -1023,7 +1029,7 @@ impl Frame {
     }
 
     /// Whether anything drawn in this frame asked for another one, with
-    /// [`animate`](Frame::animate), [`animate_at`](Frame::animate_at),
+    /// [`animate`](Frame::animate), [`animate_fps`](Frame::animate_fps),
     /// [`redraw_in`](Frame::redraw_in) or [`redraw_at`](Frame::redraw_at): for tests that
     /// check an app rests when nothing changes.
     pub fn wants_redraw(&self) -> bool {
