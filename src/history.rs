@@ -29,8 +29,8 @@ static ENABLED: AtomicU8 = AtomicU8::new(0);
 
 /// Turn remembered step timings on or off for every [`Live`](crate::Live) display: with it
 /// off, nothing is read from or written to the cache, and steps show no estimates. Without
-/// this, setting `TINSEL_NO_HISTORY` to anything but an empty value turns it off. [`Live::no_history`](crate::Live::no_history)
-/// turns it off for one display.
+/// this, setting `TINSEL_NO_HISTORY` to anything but an empty value turns it off.
+/// [`Live::no_history`](crate::Live::no_history) turns it off for one display.
 ///
 /// ```
 /// tinsel::set_history(false);

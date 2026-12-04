@@ -3124,8 +3124,8 @@ pub fn set_history(on: bool)
 
 Turn remembered step timings on or off for every `Live` display: with it
 off, nothing is read from or written to the cache, and steps show no estimates. Without
-this, setting `TINSEL_NO_HISTORY` to anything but an empty value turns it off. `Live::no_history`
-turns it off for one display.
+this, setting `TINSEL_NO_HISTORY` to anything but an empty value turns it off.
+`Live::no_history` turns it off for one display.
 
 ```rust
 tinsel::set_history(false);
@@ -3704,9 +3704,10 @@ fn main() -> std::io::Result<()> {
 cut it up by `Size`, and `Frame::render` draws a `Widget` into a piece. Everything
 tinsel prints (`Table`, `Tree`, `Card`,
 any `Block`) is a widget already; on top of those there's `Panel`, `List`,
-`Grid` (a table with a cursor), `ScrollView` (lines to scroll through, or follow as they
-grow), `TextInput` (a box to type into) and `TextArea` (several lines of it), `Tabs`, `Plot`, `Stat`, `Loading` (a spinner, and a bar once there's progress), `big` text, `hints`
-for the footer and `Sparkles` for the background.
+`Grid` (a table with a cursor), `ScrollView` (lines to scroll through, or follow as
+they grow), `TextInput` (a box to type into) and `TextArea` (several lines of it),
+`Tabs`, `Plot`, `Stat`, `Loading` (a spinner, and a bar once there's progress),
+`big` text, `hints` for the footer and `Sparkles` for the background.
 
 **Time**
 
@@ -7437,10 +7438,11 @@ The character in the line.
 pub struct TextArea
 ```
 
-A box to type several lines into: a message, notes, a description. Like `TextInput`,
-keep one in your app, pass it every event while it has focus, and read what's typed with
-`value`. Enter starts a new line, pasted text keeps its line breaks,
-long lines wrap, and the box scrolls to keep the cursor in view.
+A box to type several lines into: a message, notes, a description. Like
+`TextInput`, keep one in your app, pass it every event while it has
+focus, and read what's typed with `value`. Enter starts a new line,
+pasted text keeps its line breaks, long lines wrap, and the box scrolls to keep the
+cursor in view.
 
 ```rust
 use tinsel::app::{Event, Frame, Key, Position, TextArea};
@@ -8453,9 +8455,10 @@ pub fn run<A: App>(mut app: A) -> io::Result<A>
 Run an app full-screen until it quits, then hand it back, so you can read what was chosen.
 
 The screen is put back as it was afterwards, whether the app quits, returns an error or
-panics. If the terminal goes away (its window closed), that's the error. When stdout isn't a terminal, one frame is printed instead, at the terminal's
-size (or 80×24), after the app is told that size with an `Event::Resize`, and the app is
-returned straight away.
+panics. If the terminal goes away (its window closed), that's the error. When stdout
+isn't a terminal, one frame is printed instead, at the terminal's size (or 80×24), after
+the app is told that size with an `Event::Resize`, and the app is returned straight
+away.
 
 One app runs at a time: the screen and keyboard are the whole process's, so `run` called
 while another app is running (from its `App::event`, or another thread) is an error, and
@@ -8741,7 +8744,8 @@ them again and redraws from scratch. Call it from `App::event`.
 
 While `f` runs, Ctrl-C goes to the commands it starts, not the app. If `f` panics, the
 terminal is left as it should be. If the app can't take the terminal back afterwards,
-that's the error, and the app should quit. Outside a running app (in tests, say) `f` simply runs.
+that's the error, and the app should quit. Outside a running app (in tests, say) `f`
+simply runs.
 
 ```rust
 use std::process::Command;

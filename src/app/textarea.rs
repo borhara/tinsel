@@ -18,10 +18,11 @@ pub struct Position {
     pub column: usize,
 }
 
-/// A box to type several lines into: a message, notes, a description. Like [`TextInput`](super::TextInput),
-/// keep one in your app, pass it every event while it has focus, and read what's typed with
-/// [`value`](TextArea::value). Enter starts a new line, pasted text keeps its line breaks,
-/// long lines wrap, and the box scrolls to keep the cursor in view.
+/// A box to type several lines into: a message, notes, a description. Like
+/// [`TextInput`](super::TextInput), keep one in your app, pass it every event while it has
+/// focus, and read what's typed with [`value`](TextArea::value). Enter starts a new line,
+/// pasted text keeps its line breaks, long lines wrap, and the box scrolls to keep the
+/// cursor in view.
 ///
 /// ```
 /// use tinsel::app::{Event, Frame, Key, Position, TextArea};

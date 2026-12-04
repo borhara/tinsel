@@ -44,9 +44,10 @@
 //! cut it up by [`Size`], and [`Frame::render`] draws a [`Widget`] into a piece. Everything
 //! tinsel prints ([`Table`](crate::Table), [`Tree`](crate::Tree), [`Card`](crate::Card),
 //! any [`Block`]) is a widget already; on top of those there's [`Panel`], [`List`],
-//! [`Grid`] (a table with a cursor), [`ScrollView`] (lines to scroll through, or follow as they
-//! grow), [`TextInput`] (a box to type into) and [`TextArea`] (several lines of it), [`Tabs`], [`Plot`], [`Stat`], [`Loading`] (a spinner, and a bar once there's progress), [`big`] text, [`hints`]
-//! for the footer and [`Sparkles`] for the background.
+//! [`Grid`] (a table with a cursor), [`ScrollView`] (lines to scroll through, or follow as
+//! they grow), [`TextInput`] (a box to type into) and [`TextArea`] (several lines of it),
+//! [`Tabs`], [`Plot`], [`Stat`], [`Loading`] (a spinner, and a bar once there's progress),
+//! [`big`] text, [`hints`] for the footer and [`Sparkles`] for the background.
 //!
 //! # Time
 //!
@@ -242,9 +243,10 @@ pub trait App {
 /// Run an app full-screen until it quits, then hand it back, so you can read what was chosen.
 ///
 /// The screen is put back as it was afterwards, whether the app quits, returns an error or
-/// panics. If the terminal goes away (its window closed), that's the error. When stdout isn't a terminal, one frame is printed instead, at the terminal's
-/// size (or 80×24), after the app is told that size with an [`Event::Resize`], and the app is
-/// returned straight away.
+/// panics. If the terminal goes away (its window closed), that's the error. When stdout
+/// isn't a terminal, one frame is printed instead, at the terminal's size (or 80×24), after
+/// the app is told that size with an [`Event::Resize`], and the app is returned straight
+/// away.
 ///
 /// One app runs at a time: the screen and keyboard are the whole process's, so `run` called
 /// while another app is running (from its [`App::event`], or another thread) is an error, and
@@ -1183,7 +1185,8 @@ fn leave_screen() {
 ///
 /// While `f` runs, Ctrl-C goes to the commands it starts, not the app. If `f` panics, the
 /// terminal is left as it should be. If the app can't take the terminal back afterwards,
-/// that's the error, and the app should quit. Outside a running app (in tests, say) `f` simply runs.
+/// that's the error, and the app should quit. Outside a running app (in tests, say) `f`
+/// simply runs.
 ///
 /// ```no_run
 /// use std::process::Command;
