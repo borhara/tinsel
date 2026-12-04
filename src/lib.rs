@@ -134,8 +134,8 @@
 pub mod anim;
 #[cfg(feature = "app")]
 pub mod app;
-/// The keys that [`prompt::script`](crate::prompt::script) takes. The rest of apps comes with
-/// the `app` feature.
+/// The keys that [`prompt::script`](crate::prompt::script) takes, the same as [`keys`]. The
+/// rest of apps comes with the `app` feature.
 #[cfg(all(feature = "prompt", not(feature = "app")))]
 pub mod app {
     pub use crate::keys::{Key, Mods, NamedKey};
@@ -159,7 +159,7 @@ mod history;
 #[cfg(feature = "image")]
 pub mod image;
 mod json;
-mod keys;
+pub mod keys;
 mod layout;
 #[cfg(feature = "live")]
 mod live;

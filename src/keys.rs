@@ -1,5 +1,6 @@
 //! The keys someone can press, shared by apps and the questions prompts ask: apps read them
-//! from the terminal, and prompts are scripted with them in tests.
+//! from the terminal, and prompts are scripted with them in tests. [`app`](crate::app)
+//! has them too, as `app::Key` and the rest.
 
 /// A key someone pressed.
 ///

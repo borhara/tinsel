@@ -59,7 +59,7 @@ impl From<crate::keys::Key> for Key {
 /// meanwhile. [`typed`] turns text into keys.
 ///
 /// ```
-/// use tinsel::app::Key;
+/// use tinsel::keys::Key;
 /// use tinsel::prompt;
 ///
 /// let mut keys = prompt::typed("v2");

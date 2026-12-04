@@ -55,7 +55,7 @@
 //! asks them.
 //!
 //! ```
-//! use tinsel::app::Key;
+//! use tinsel::keys::Key;
 //! use tinsel::prompt::{self, Select};
 //!
 //! let keys = prompt::script([Key::Down, Key::Enter]);
