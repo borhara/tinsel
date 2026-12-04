@@ -76,11 +76,16 @@ fn send(kind: Kind, title: &str, body: &str, tmux: bool) {
         Kind::Bell => "\x07".into(),
         Kind::AppleScript => {
             let script = format!("display notification \"{body}\" with title \"{title}\"");
-            let _ = std::process::Command::new(OSASCRIPT)
+            let child = std::process::Command::new(OSASCRIPT)
                 .args(["-e", &script])
+                .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
-                .status();
+                .spawn();
+            // osascript is slow to start, so reap it on another thread instead of blocking
+            if let Ok(mut child) = child {
+                std::thread::spawn(move || child.wait());
+            }
             return;
         }
     };
