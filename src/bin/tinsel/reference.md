@@ -2030,7 +2030,7 @@ Table::new(["app", "status", "size"])
     .row(["core", "live", "34.2 MB"])
     .row(["queue", "building", "12.8 MB"])
     .sort_by(2)               // numerically, units and all
-    .highlight(0)             // the first row, after sorting
+    .highlight_row(0)         // the first row, after sorting
     .footer(["2 services", "", "47.0 MB"])
     .border(Border::Rounded)
     .print();
@@ -2109,7 +2109,7 @@ assert_eq!(table.lines().plain(), "  name   note\n  ┈┈┈┈┈┈┈┈┈�
 ```
 
 ```rust
-pub fn highlight(mut self, index: usize) -> Self
+pub fn highlight_row(mut self, index: usize) -> Self
 ```
 
 Pick out row `index` (counting rows added so far, from 0) in the accent colour, on a

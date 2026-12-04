@@ -607,7 +607,7 @@ fn table_section() {
         ])
         .row(["ap-south-1", "2.4M", "1.3s", "cold starts"])
         .sort_by_desc(1)
-        .highlight(0)
+        .highlight_row(0)
         .wrap(3, 22)
         .footer(["3 regions", "4.5M", "", ""])
         .title("traffic")

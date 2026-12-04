@@ -53,7 +53,7 @@ struct Row {
 ///     .row(["core", "live", "34.2 MB"])
 ///     .row(["queue", "building", "12.8 MB"])
 ///     .sort_by(2)               // numerically, units and all
-///     .highlight(0)             // the first row, after sorting
+///     .highlight_row(0)         // the first row, after sorting
 ///     .footer(["2 services", "", "47.0 MB"])
 ///     .border(Border::Rounded)
 ///     .print();
@@ -161,11 +161,18 @@ impl Table {
     /// Pick out row `index` (counting rows added so far, from 0) in the accent colour, on a
     /// soft tint, with a little `✦` beside it. Highlighted rows stay highlighted when sorted.
     #[must_use]
-    pub fn highlight(mut self, index: usize) -> Self {
+    pub fn highlight_row(mut self, index: usize) -> Self {
         if let Some(row) = self.rows.get_mut(index) {
             row.highlight = true;
         }
         self
+    }
+
+    /// The old name for [`highlight_row`](Table::highlight_row).
+    #[deprecated(since = "1.4.0", note = "renamed to highlight_row")]
+    #[must_use]
+    pub fn highlight(self, index: usize) -> Self {
+        self.highlight_row(index)
     }
 
     /// Sort the rows added so far by a column, smallest first. Columns of numbers sort by
@@ -734,8 +741,8 @@ mod tests {
             .wrap(1, 20)
             .title("services")
             .striped()
-            .highlight(0)
-            .highlight(99);
+            .highlight_row(0)
+            .highlight_row(99);
         let plain = table.lines().plain();
         assert!(
             plain.starts_with("  ✦ services\n") && plain.contains("✦ api"),

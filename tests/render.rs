@@ -286,7 +286,7 @@ fn table_sorts_by_value_with_units_and_keeps_highlights() {
         .row(["big", "1.2 MB"])
         .row(["small", "900 KB"])
         .row(["tiny", "12 B"])
-        .highlight(0)
+        .highlight_row(0)
         .sort_by(1);
     assert_eq!(
         table.lines().plain(),
