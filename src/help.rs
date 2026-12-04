@@ -179,7 +179,7 @@ impl Help {
         let settle = 0.12 + rows as f32 * stagger + fade;
         let end = settle + 0.5;
 
-        let prev = term::guard_interrupt();
+        let holds_interrupt = term::guard_interrupt();
         output::write("\x1b[?25l\x1b[?7l");
         let (start, mut drawn) = (Instant::now(), 0);
         loop {
@@ -214,7 +214,7 @@ impl Help {
             sleep(Duration::from_millis(16));
         }
         output::write("\x1b[?7h\x1b[?25h");
-        term::restore_interrupt(prev);
+        term::restore_interrupt(holds_interrupt);
     }
 
     /// The help with line `i` revealed `shown(i)` of the way (0..=1). `anim` is the time into

@@ -171,7 +171,7 @@ pub struct Live {
     history: Option<String>,
     mode: Mode,
     closed: bool,
-    prev_interrupt: Mutex<Option<usize>>,
+    holds_interrupt: Mutex<bool>,
 }
 
 /// A handle to one step of a [`Live`] display. Cheap to clone and safe to move to other threads.
@@ -387,7 +387,7 @@ impl Live {
             history: Some(term::program_name()),
             mode,
             closed: false,
-            prev_interrupt: Mutex::new(None),
+            holds_interrupt: Mutex::new(false),
         }
     }
 
@@ -395,7 +395,7 @@ impl Live {
         // the theme has to be settled before the focus watcher starts reading stdin, because
         // finding it out can mean asking the terminal and reading its reply
         crate::style::theme();
-        *lock(&self.prev_interrupt) = term::guard_interrupt();
+        *lock(&self.holds_interrupt) = term::guard_interrupt();
         {
             let mut s = lock(&self.shared);
             s.history = self.history.as_deref().and_then(History::open);
@@ -640,7 +640,7 @@ impl Live {
             watch.stop();
         }
         output::write(SHOW_CURSOR);
-        term::restore_interrupt(lock(&self.prev_interrupt).take());
+        term::restore_interrupt(std::mem::take(&mut *lock(&self.holds_interrupt)));
 
         let mut s = lock(&self.shared);
         if away && self.notify_after.is_some_and(|after| s.t0.elapsed() >= after) {

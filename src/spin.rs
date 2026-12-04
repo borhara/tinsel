@@ -21,7 +21,7 @@ struct Ticker {
     /// Frames a second; 0 for the global rate.
     fps: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
-    prev_interrupt: Option<usize>,
+    holds_interrupt: bool,
 }
 
 /// What the drawing thread and everyone else agree on, under one lock so a frame is never
@@ -43,7 +43,7 @@ const GIVE_BACK: &str = "\x1b[?7h\x1b[?25h";
 
 impl Ticker {
     fn start(frame: impl Fn(f64) -> String + Send + 'static) -> Ticker {
-        let prev_interrupt = term::guard_interrupt();
+        let holds_interrupt = term::guard_interrupt();
         output::write(TAKE_OVER);
         let line = Arc::new(Mutex::new(LineState::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -69,7 +69,7 @@ impl Ticker {
             stop,
             fps,
             thread: Some(thread),
-            prev_interrupt,
+            holds_interrupt,
         }
     }
 
@@ -87,7 +87,7 @@ impl Ticker {
             output::write(&out);
         }
         drop(s);
-        term::restore_interrupt(self.prev_interrupt.take());
+        term::restore_interrupt(std::mem::take(&mut self.holds_interrupt));
     }
 }
 

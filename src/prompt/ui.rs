@@ -8,8 +8,8 @@ pub(super) struct Raw {
     // raw mode goes off in drop, before the displays start watching stdin again
     mode: Option<RawMode>,
     _paused: crate::display::Paused,
-    /// The handlers for hangups and kills from before the question, to put back.
-    termination: [Option<usize>; 2],
+    /// Whether it holds the guard on hangups and kills, to release on drop.
+    holds_termination: bool,
 }
 
 /// What a question writes on its way out: pastes no longer marked out, and the cursor back.
@@ -33,13 +33,13 @@ impl Raw {
         // what's left behind goes to stdout, so only when that's the terminal too: piped, it
         // would end up in what the program printed
         let leave = if io::stdout().is_terminal() { LEAVE } else { "" };
-        let termination = crate::term::guard_termination(leave);
+        let holds_termination = crate::term::guard_termination(leave);
         // the cursor hidden, and pastes marked out, so a line break in one isn't Enter
         eprint!("\x1b[?25l\x1b[?2004h");
         Ok(Raw {
             mode: Some(mode),
             _paused: paused,
-            termination,
+            holds_termination,
         })
     }
 }
@@ -50,7 +50,7 @@ impl Drop for Raw {
         let _ = io::stderr().flush();
         // the terminal put back before the guards come off, so a kill meanwhile still does it
         drop(self.mode.take());
-        crate::term::unguard_termination(std::mem::take(&mut self.termination));
+        crate::term::unguard_termination(std::mem::take(&mut self.holds_termination));
         crate::term::forget_terminal();
     }
 }

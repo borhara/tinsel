@@ -1033,23 +1033,23 @@ pub fn set_ctrl_c(how: CtrlC) {
 /// While tinsel has the cursor hidden or the terminal in a special mode, Ctrl-C would leave
 /// the user's shell that way. Overlapping displays share one handler: the first sets it and
 /// the last to finish puts back what was there before. A handler the program set itself, or
-/// a Ctrl-C it ignores, is left alone. Returns something when this display holds the guard,
-/// for [`restore_interrupt`] to let go of.
+/// a Ctrl-C it ignores, is left alone. Returns whether this display holds the guard, to
+/// pass to [`restore_interrupt`].
 #[cfg(unix)]
-pub(crate) fn guard_interrupt() -> Option<usize> {
+pub(crate) fn guard_interrupt() -> bool {
     if LEAVE_CTRL_C.load(std::sync::atomic::Ordering::SeqCst) {
-        return None;
+        return false;
     }
     INTERRUPT.hold(|prev| {
         // SAFETY: on_interrupt only calls async-signal-safe functions
         *prev = unsafe { take_signal(SIGINT, on_interrupt, |prev| prev != SIG_DFL) };
     });
-    Some(0)
+    true
 }
 
 #[cfg(unix)]
-pub(crate) fn restore_interrupt(held: Option<usize>) {
-    if held.is_none() {
+pub(crate) fn restore_interrupt(held: bool) {
+    if !held {
         return;
     }
     INTERRUPT.let_go(|prev| {
@@ -1411,9 +1411,10 @@ static LEAVING_LEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 /// back and write `leave` first, then end the program as they would have. Only signals with
 /// no handler of their own are guarded. Overlapping holders (a question asked inside an app,
 /// say) share the guard: the first sets it, and its `leave` is the one written, and the last
-/// to finish puts the handlers back. Returns a token for [`unguard_termination`].
+/// to finish puts the handlers back. Returns whether it holds the guard, to pass to
+/// [`unguard_termination`].
 #[cfg(unix)]
-pub(crate) fn guard_termination(leave: &'static str) -> [Option<usize>; 2] {
+pub(crate) fn guard_termination(leave: &'static str) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
     TERMINATION.hold(|prev| {
         LEAVING_LEN.store(leave.len(), SeqCst);
@@ -1424,12 +1425,12 @@ pub(crate) fn guard_termination(leave: &'static str) -> [Option<usize>; 2] {
             unsafe { take_signal(sig, on_terminate, |prev| prev != SIG_DFL) }
         });
     });
-    [Some(SIG_DFL), None]
+    true
 }
 
 #[cfg(unix)]
-pub(crate) fn unguard_termination(held: [Option<usize>; 2]) {
-    if held == [None, None] {
+pub(crate) fn unguard_termination(held: bool) {
+    if !held {
         return;
     }
     TERMINATION.let_go(|prev| {
@@ -1467,12 +1468,12 @@ extern "C" fn on_terminate(sig: i32) {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn guard_termination(_: &'static str) -> [Option<usize>; 2] {
-    [None, None]
+pub(crate) fn guard_termination(_: &'static str) -> bool {
+    false
 }
 
 #[cfg(not(unix))]
-pub(crate) fn unguard_termination(_: [Option<usize>; 2]) {}
+pub(crate) fn unguard_termination(_: bool) {}
 
 #[cfg(unix)]
 extern "C" fn on_interrupt(_: i32) {
@@ -1502,20 +1503,20 @@ extern "C" fn on_interrupt(_: i32) {
 }
 
 /// On Windows Ctrl-C is a call to a handler on a thread of its own, not a signal, so the
-/// handler can do as it likes. Overlapping displays share it, as on Unix. Returns something
-/// only so [`restore_interrupt`] knows to let go of it.
+/// handler can do as it likes. Overlapping displays share it, as on Unix. Returns whether
+/// this display holds it, to pass to [`restore_interrupt`].
 #[cfg(windows)]
-pub(crate) fn guard_interrupt() -> Option<usize> {
+pub(crate) fn guard_interrupt() -> bool {
     if LEAVE_CTRL_C.load(std::sync::atomic::Ordering::SeqCst) {
-        return None;
+        return false;
     }
     INTERRUPT.hold(|set| *set = win::handle_ctrl_c(true));
-    Some(0)
+    true
 }
 
 #[cfg(windows)]
-pub(crate) fn restore_interrupt(held: Option<usize>) {
-    if held.is_some() {
+pub(crate) fn restore_interrupt(held: bool) {
+    if held {
         INTERRUPT.let_go(|set| {
             if std::mem::take(set) {
                 win::handle_ctrl_c(false);
@@ -1580,12 +1581,12 @@ pub(crate) fn press_ctrl_c() {
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn guard_interrupt() -> Option<usize> {
-    None
+pub(crate) fn guard_interrupt() -> bool {
+    false
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn restore_interrupt(_: Option<usize>) {}
+pub(crate) fn restore_interrupt(_: bool) {}
 
 #[cfg(not(any(unix, windows)))]
 fn save_terminal() {}
@@ -1799,7 +1800,7 @@ mod tests {
         // SAFETY: `own` does nothing
         unsafe { disposition::set(SIGINT, own, SA_SIGINFO) };
         let held = guard_interrupt();
-        assert!(held.is_some());
+        assert!(held);
         let now = disposition::now(SIGINT);
         assert_eq!((now.handler, now.flags & SA_SIGINFO), (own, SA_SIGINFO));
         restore_interrupt(held);
@@ -1844,7 +1845,7 @@ mod tests {
         unguard_termination(inner);
         assert_eq!(disposition::now(SIGTERM).handler, SIG_DFL);
         assert_eq!(disposition::now(SIGHUP).flags & SA_SIGINFO, SA_SIGINFO);
-        unguard_termination([None, None]);
+        unguard_termination(false);
 
         println!("[checked]");
         let _ = io::stdout().flush();

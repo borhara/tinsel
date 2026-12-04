@@ -727,7 +727,7 @@ mod child {
     pub fn ctrl_c() {
         crate::set_ctrl_c(crate::CtrlC::ExitWith("stopped by the test".into()));
         crate::term::remember_terminal();
-        assert!(crate::term::guard_interrupt().is_some(), "a handler was set");
+        assert!(crate::term::guard_interrupt(), "a handler was set");
         crate::term::press_ctrl_c();
         // the handler exits; carrying on fails the test
         std::thread::sleep(Duration::from_secs(20));

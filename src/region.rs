@@ -78,7 +78,7 @@ pub struct Region {
     mode: Mode,
     keep: bool,
     closed: bool,
-    prev_interrupt: Option<usize>,
+    holds_interrupt: bool,
 }
 
 /// Stop every display mid-draw, leaving its last frame on screen. Called by the panic hook
@@ -173,14 +173,14 @@ impl Region {
             mode,
             keep: false,
             closed: false,
-            prev_interrupt: None,
+            holds_interrupt: false,
         }
     }
 
     fn start_drawing(&mut self) {
         // settled before the first frame, since finding it out can mean asking the terminal
         crate::style::theme();
-        self.prev_interrupt = term::guard_interrupt();
+        self.holds_interrupt = term::guard_interrupt();
         crate::display::add(Arc::downgrade(&self.state) as Weak<dyn crate::display::Shown>);
         output::write("\x1b[?25l");
         let (state, view, stop) = (self.state.clone(), self.view.clone(), self.stop.clone());
@@ -291,7 +291,7 @@ impl Region {
         draw(&mut lock(&self.state), last.as_deref().unwrap_or_default(), true);
         crate::display::remove(Arc::as_ptr(&self.state));
         output::write("\x1b[?7h\x1b[?25h");
-        term::restore_interrupt(self.prev_interrupt.take());
+        term::restore_interrupt(std::mem::take(&mut self.holds_interrupt));
         if let Err(panic) = last {
             std::panic::resume_unwind(panic);
         }

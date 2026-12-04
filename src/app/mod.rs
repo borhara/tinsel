@@ -950,7 +950,7 @@ struct Session {
     /// The resize handler there was before, to put back.
     resize: Option<usize>,
     /// The same for hangups and kills.
-    termination: [Option<usize>; 2],
+    holds_termination: bool,
     _hook: Hook,
 }
 
@@ -998,7 +998,7 @@ impl Session {
             control: Arc::default(),
             reader: None,
             resize: term::watch_resize(),
-            termination: term::guard_termination(if inline.is_some() { LEAVE_INLINE_KILLED } else { LEAVE }),
+            holds_termination: term::guard_termination(if inline.is_some() { LEAVE_INLINE_KILLED } else { LEAVE }),
             _hook: hook,
         };
         RUNNING.with(|r| {
@@ -1038,7 +1038,7 @@ impl Drop for Session {
         // out of line mode, unless a suspended closure panicked and it's already there
         RUNNING.with(|r| r.borrow_mut().take());
         print_kept();
-        term::unguard_termination(std::mem::take(&mut self.termination));
+        term::unguard_termination(std::mem::take(&mut self.holds_termination));
         term::forget_terminal();
     }
 }
