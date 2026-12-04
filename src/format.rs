@@ -127,48 +127,13 @@ pub fn local_clock() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    clock_at(now, local::utc_offset(now))
+    clock_at(now, crate::term::utc_offset_secs(now))
 }
 
 /// `secs` since 1970 as the time of day, `offset` seconds ahead of UTC.
 fn clock_at(secs: i64, offset: i64) -> String {
     let mins = (secs + offset).rem_euclid(86_400) / 60;
     format!("{:02}:{:02}", mins / 60, mins % 60)
-}
-
-#[cfg(unix)]
-mod local {
-    /// How far ahead of UTC local time is at `secs` since 1970, from the C library's idea of
-    /// the time zone.
-    // c_long is i32 on 32-bit targets
-    #[allow(clippy::useless_conversion)]
-    pub(super) fn utc_offset(secs: i64) -> i64 {
-        #[repr(C)]
-        struct Tm {
-            fields: [i32; 9],
-            gmtoff: std::ffi::c_long,
-            zone: *const std::ffi::c_char,
-        }
-        unsafe extern "C" {
-            fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
-        }
-        let mut tm = Tm {
-            fields: [0; 9],
-            gmtoff: 0,
-            zone: std::ptr::null(),
-        };
-        // SAFETY: localtime_r fills one struct tm, whose leading fields have this layout on
-        // macOS and Linux; on failure it returns null and gmtoff stays 0
-        unsafe { localtime_r(&secs, &mut tm) };
-        i64::from(tm.gmtoff)
-    }
-}
-
-#[cfg(not(unix))]
-mod local {
-    pub(super) fn utc_offset(_: i64) -> i64 {
-        0
-    }
 }
 
 /// "whole number" or "number", from the type's name.
@@ -259,7 +224,7 @@ mod tests {
         assert_eq!(clock_at(86_400 + 3_600 * 13 + 60 * 7 + 59, 0), "13:07");
         assert_eq!(clock_at(0, -3_600), "23:00", "the day before, an hour west");
         assert_eq!(clock_at(0, 5 * 3_600 + 1_800), "05:30");
-        let offset = local::utc_offset(0);
+        let offset = crate::term::utc_offset_secs(0);
         assert!(offset.abs() <= 14 * 3_600);
     }
 }
