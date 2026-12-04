@@ -98,6 +98,33 @@ Don't edit `CHANGELOG.md`: release-plz writes it from commit messages when it pr
 release. Write each commit as a one-line conventional commit (`feat(app): …`, `fix(table): …`,
 `docs: …`) that says what a user would notice; `feat` and `fix` commits are what end up in it.
 
+## Breaking changes
+
+tinsel is on 1.x, so nothing public breaks before a 2.0. A name that should change gets the
+new name beside it, and the old one is marked `#[deprecated(since = "…", note = "…")]` and
+left working; the API reference leaves deprecated items out. What can only change in 2.0
+goes here:
+
+- Remove the deprecated names: `TextInput::focus`, `TextArea::focus` and
+  `app::Dropdown::focus` (now `set_focused`), `Radio::at` (`option_at`), `Tabs::at`
+  (`tab_at`), `Code::highlight` (`highlight_line`), `Table::highlight` (`highlight_row`)
+  and `Frame::animate_at` (`animate_fps`).
+- `Key` as a key and its modifiers, in place of `Ctrl`, `Alt`, `Chord`, `Mod` and `BackTab`.
+- Drop the stand-in `app` module that builds with `prompt` but not `app` get; `tinsel::keys`
+  has the same keys.
+- `Spinner::ALL` and `Shell::ALL` as slices, so a spinner or shell can be added.
+- `app::Flow` and `app::Choice` `#[non_exhaustive]`.
+- Error types in place of `String` for `Image::new` and `Support::check`, and a `Result`
+  from `clipboard::copy`.
+- Named sizes in place of `(usize, usize)` from `app::size`, `Widget::size` and
+  `TextInput::cursor_cell`.
+- One kind of styled text: `Line` (escape codes) and `Spans` (pens) do the same job.
+- One way for widgets to keep their state: some take a state struct (`GridState`,
+  `TreeState`, `Scroll`), some change a value they're handed (`Checkbox`, `Radio`,
+  `Calendar`), and some keep it themselves (`app::Dropdown`, `TextInput`, `Menu`).
+- Colour first in `Canvas`'s shapes, as everywhere else.
+- `Spinner::custom` taking its rate as a `u32`, like every other fps.
+
 ## Releasing
 
 Releases are cut by hand, on an up-to-date `main` once CI has passed:
