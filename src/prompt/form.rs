@@ -367,7 +367,7 @@ impl<'a> Form<'a> {
 ///
 /// Asking for a name the form doesn't have, or for the wrong kind of answer (`text` for a
 /// yes or no question, say), panics: it's a mistake in the code, not something the person
-/// answering could have done.
+/// answering could have done. [`has`](Answers::has) checks first.
 #[derive(Clone, Debug)]
 pub struct Answers {
     list: Vec<(String, Answer)>,
@@ -379,6 +379,29 @@ impl Answers {
             Some((_, answer)) => answer,
             None => panic!("the form has no question called {name:?}"),
         }
+    }
+
+    /// Whether the form has a question called `name`, for one that's only asked sometimes.
+    ///
+    /// ```
+    /// use tinsel::keys::Key;
+    /// use tinsel::prompt::{self, Confirm, Form, Input};
+    ///
+    /// let releasing = false;
+    /// let mut form = Form::new().question("name", Input::new("Project name"));
+    /// if releasing {
+    ///     form = form.question("tag", Confirm::new("Tag the release?"));
+    /// }
+    /// # let mut keys = prompt::typed("my-app");
+    /// # keys.extend([Key::Enter, Key::Enter]);
+    /// # let _script = prompt::script(keys);
+    /// let answers = form.ask()?;
+    /// let tag = answers.has("tag") && answers.yes("tag");
+    /// assert!(!tag);
+    /// # Ok::<(), prompt::Error>(())
+    /// ```
+    pub fn has(&self, name: &str) -> bool {
+        self.list.iter().any(|(n, _)| n == name)
     }
 
     /// A [`Confirm`]'s answer.

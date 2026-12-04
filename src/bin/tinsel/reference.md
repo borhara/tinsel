@@ -10195,9 +10195,29 @@ The answers to a `Form`, by the name each question was given.
 
 Asking for a name the form doesn't have, or for the wrong kind of answer (`text` for a
 yes or no question, say), panics: it's a mistake in the code, not something the person
-answering could have done.
+answering could have done. `has` checks first.
 
 **Methods**
+
+```rust
+pub fn has(&self, name: &str) -> bool
+```
+
+Whether the form has a question called `name`, for one that's only asked sometimes.
+
+```rust
+use tinsel::keys::Key;
+use tinsel::prompt::{self, Confirm, Form, Input};
+
+let releasing = false;
+let mut form = Form::new().question("name", Input::new("Project name"));
+if releasing {
+    form = form.question("tag", Confirm::new("Tag the release?"));
+}
+let answers = form.ask()?;
+let tag = answers.has("tag") && answers.yes("tag");
+assert!(!tag);
+```
 
 ```rust
 pub fn yes(&self, name: &str) -> bool
