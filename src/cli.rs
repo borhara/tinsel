@@ -318,7 +318,7 @@ impl Cli {
         let mut only_args = false;
         while let Some(word) = rest.next() {
             if only_args || word == "-" || !word.starts_with('-') {
-                if positional.is_empty() && !self.commands.is_empty() {
+                if !only_args && positional.is_empty() && !self.commands.is_empty() {
                     // a word that isn't a command is the program's own argument, if it takes one
                     let command = self.commands.iter().find(|c| &c.name == word);
                     let Some(command) = command else {
@@ -950,6 +950,13 @@ mod tests {
         assert!(matches!(err.kind(), CliErrorKind::Version(v) if v == "git 1.0"));
         let report = hint(&cli, &["remote", "add", "--verbos"]);
         assert!(report.contains("did you mean --verbose?"), "{report}");
+    }
+
+    #[test]
+    fn words_after_a_double_dash_are_never_commands() {
+        let cli = Cli::new("x", "y").arg("[WORD]", "word").command(Cli::new("build", "z"));
+        let args = cli.try_parse_from(["--", "build"]).unwrap();
+        assert_eq!((args.command().map(|c| c.0), args.arg("word")), (None, Some("build")));
     }
 
     #[test]
