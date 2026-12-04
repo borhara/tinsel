@@ -110,11 +110,10 @@ impl Block {
         let pager = pager.filter(|p| !p.trim().is_empty());
         let default = if cfg!(windows) { "more" } else { "less" };
         let command = pager.unwrap_or_else(|| default.to_string());
-        let mut words = command.split_whitespace();
-        let program = words.next().unwrap_or(default);
-        let mut cmd = std::process::Command::new(program);
-        cmd.args(words).stdin(std::process::Stdio::piped());
-        if program.ends_with("less") && !less_set {
+        let program = command.split_whitespace().next().unwrap_or(default);
+        let mut cmd = pager_process(&command);
+        cmd.stdin(std::process::Stdio::piped());
+        if program.trim_end_matches(['"', '\'']).ends_with("less") && !less_set {
             // colours, quit if it fits after all, and leave the text on screen afterwards
             cmd.env("LESS", "-RFX");
         }
@@ -128,7 +127,10 @@ impl Block {
             .stdin
             .take()
             .map(|mut stdin| stdin.write_all(format!("{self}\n").as_bytes()));
-        let _ = child.wait();
+        // the shell's exit code for "command not found"
+        if child.wait().is_ok_and(|s| cfg!(unix) && s.code() == Some(127)) {
+            self.print();
+        }
     }
 
     /// The block as a web page that looks just like it does in the terminal, colours and all,
@@ -206,6 +208,24 @@ impl IntoIterator for Block {
     }
 }
 
+/// How to run `pager`. On Unix it goes to the shell, as git runs `$PAGER`, so it can be
+/// quoted or have arguments.
+fn pager_process(pager: &str) -> std::process::Command {
+    #[cfg(unix)]
+    {
+        let mut run = std::process::Command::new("sh");
+        run.arg("-c").arg(pager);
+        run
+    }
+    #[cfg(not(unix))]
+    {
+        let mut words = pager.split_whitespace();
+        let mut run = std::process::Command::new(words.next().unwrap_or("more"));
+        run.args(words);
+        run
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,5 +278,20 @@ mod tests {
         // a pager that isn't there: printed after all
         let missing = Some("/nonexistent/less -S".into());
         assert!(capture(|| with_terminal(true, || tall.page_with(missing, false))).contains("tall-0\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_pager_goes_to_the_shell_so_it_can_be_quoted() {
+        let tall: Block = (0..crate::term::height() + 1).map(|i| format!("tall-{i}")).collect();
+        let file = std::env::temp_dir().join(format!("tinsel-pager-{}", std::process::id()));
+        let pager = format!("'cat' > '{}'", file.display());
+        let shown = capture(|| with_terminal(true, || tall.page_with(Some(pager), true)));
+        let paged = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        assert!(
+            paged.contains("tall-0\n") && !shown.contains("tall-0"),
+            "{paged:?} {shown:?}"
+        );
     }
 }
