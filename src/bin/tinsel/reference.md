@@ -8128,7 +8128,7 @@ let tabs = Tabs::new(["overview", "logs"]).selected(1);
 let mut frame = Frame::new(30, 1);
 frame.render(frame.area(), &tabs);
 assert_eq!(frame.snapshot().plain(), " overview   logs");
-assert_eq!(tabs.at(frame.area(), 13, 0), Some(1));
+assert_eq!(tabs.tab_at(frame.area(), 13, 0), Some(1));
 ```
 
 **Methods**
@@ -8175,11 +8175,11 @@ let tabs = Tabs::new(["build", "deploy"]).badge(0, palette::SAGE, "✔").badge(1
 let mut frame = Frame::new(30, 1);
 frame.render(frame.area(), &tabs);
 assert_eq!(frame.snapshot().plain(), " build ✔   deploy 3");
-assert_eq!(tabs.at(frame.area(), 7, 0), Some(0));
+assert_eq!(tabs.tab_at(frame.area(), 7, 0), Some(0));
 ```
 
 ```rust
-pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize>
+pub fn tab_at(&self, area: Rect, x: usize, y: usize) -> Option<usize>
 ```
 
 Which tab is at `x`, `y`, if the tabs are drawn at `area`: for clicks.

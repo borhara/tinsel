@@ -897,7 +897,7 @@ impl Widget for Scrollbar {
 /// let mut frame = Frame::new(30, 1);
 /// frame.render(frame.area(), &tabs);
 /// assert_eq!(frame.snapshot().plain(), " overview   logs");
-/// assert_eq!(tabs.at(frame.area(), 13, 0), Some(1));
+/// assert_eq!(tabs.tab_at(frame.area(), 13, 0), Some(1));
 /// ```
 #[derive(Clone, Debug)]
 pub struct Tabs {
@@ -972,7 +972,7 @@ impl Tabs {
     /// let mut frame = Frame::new(30, 1);
     /// frame.render(frame.area(), &tabs);
     /// assert_eq!(frame.snapshot().plain(), " build ✔   deploy 3");
-    /// assert_eq!(tabs.at(frame.area(), 7, 0), Some(0));
+    /// assert_eq!(tabs.tab_at(frame.area(), 7, 0), Some(0));
     /// ```
     #[must_use]
     pub fn badge(mut self, index: usize, color: Rgb, text: impl Into<String>) -> Self {
@@ -983,7 +983,7 @@ impl Tabs {
     }
 
     /// Which tab is at `x`, `y`, if the tabs are drawn at `area`: for clicks.
-    pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
+    pub fn tab_at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
         if y != area.y || x < area.x {
             return None;
         }
@@ -996,6 +996,12 @@ impl Tabs {
             left = right + 1;
         }
         None
+    }
+
+    /// The old name for [`tab_at`](Tabs::tab_at).
+    #[deprecated(since = "1.4.0", note = "renamed to tab_at")]
+    pub fn at(&self, area: Rect, x: usize, y: usize) -> Option<usize> {
+        self.tab_at(area, x, y)
     }
 }
 
@@ -1874,7 +1880,7 @@ mod tests {
             .selected(2);
         assert_eq!(drawn(20, 1, &tabs), " a 12   bb   c");
         let area = Rect::new(0, 0, 20, 1);
-        let hits: Vec<_> = (0..15).map(|x| tabs.at(area, x, 0)).collect();
+        let hits: Vec<_> = (0..15).map(|x| tabs.tab_at(area, x, 0)).collect();
         let (a, b, c) = (Some(0), Some(1), Some(2));
         assert_eq!(hits, [a, a, a, a, a, a, None, b, b, b, b, None, c, c, c]);
     }
@@ -1883,12 +1889,12 @@ mod tests {
     fn tabs_find_what_was_clicked() {
         let tabs = Tabs::new(["a", "bb"]);
         let area = Rect::new(2, 1, 20, 1);
-        assert_eq!(tabs.at(area, 2, 1), Some(0));
-        assert_eq!(tabs.at(area, 5, 1), None); // the gap
-        assert_eq!(tabs.at(area, 6, 1), Some(1));
-        assert_eq!(tabs.at(area, 10, 1), None);
-        assert_eq!(tabs.at(area, 2, 0), None);
-        assert_eq!(tabs.at(area, 1, 1), None);
+        assert_eq!(tabs.tab_at(area, 2, 1), Some(0));
+        assert_eq!(tabs.tab_at(area, 5, 1), None); // the gap
+        assert_eq!(tabs.tab_at(area, 6, 1), Some(1));
+        assert_eq!(tabs.tab_at(area, 10, 1), None);
+        assert_eq!(tabs.tab_at(area, 2, 0), None);
+        assert_eq!(tabs.tab_at(area, 1, 1), None);
         assert_eq!(drawn(10, 1, tabs), " a   bb");
     }
 

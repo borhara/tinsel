@@ -592,7 +592,7 @@ impl App for Docs {
                     MouseKind::ScrollDown => self.scroll_by(3),
                     MouseKind::Click if within(d.tabs) => {
                         let tabs = Tabs::new(tab_titles(d.width));
-                        match tabs.at(d.tabs, m.x, m.y) {
+                        match tabs.tab_at(d.tabs, m.x, m.y) {
                             Some(0) => self.switch_tab(Tab::Guides),
                             Some(1) => self.switch_tab(Tab::Reference),
                             Some(2) => self.switch_tab(Tab::Changelog),

@@ -288,7 +288,7 @@ impl App for Dashboard {
             Event::Mouse(m) if m.kind == MouseKind::Click => {
                 // where view puts the tabs: two in from the edge, after the 22-column name
                 let tabs = app::Rect::new(24, 1, 60, 1);
-                if let Some(i) = self.tabs().at(tabs, m.x, m.y) {
+                if let Some(i) = self.tabs().tab_at(tabs, m.x, m.y) {
                     self.tab = i;
                 }
             }
