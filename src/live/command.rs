@@ -96,8 +96,8 @@ impl StepCommand<'_, '_> {
         self
     }
 
-    /// Run the command, marking the step done or failed. Returns everything the command
-    /// printed, stdout and stderr together.
+    /// Run the command, marking the step done or failed. Returns its output, stdout and
+    /// stderr together, as lines with colour codes, trailing spaces and blank lines taken out.
     ///
     /// # Errors
     ///
@@ -267,7 +267,7 @@ impl RunError {
         self.status().and_then(|s| s.code())
     }
 
-    /// Everything the command printed before it stopped, stdout and stderr together.
+    /// What the command printed before it stopped, cleaned up as [`StepCommand::run`] returns it.
     pub fn output(&self) -> &str {
         &self.output
     }

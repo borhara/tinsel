@@ -269,7 +269,7 @@ stopped by a signal).
 pub fn output(&self) -> &str
 ```
 
-Everything the command printed before it stopped, stdout and stderr together.
+What the command printed before it stopped, cleaned up as `StepCommand::run` returns it.
 
 ```rust
 pub fn status(&self) -> Option<ExitStatus>
@@ -479,7 +479,8 @@ pub fn run<'c>(&self, command: impl BorrowMut<Command> + Send + Sync + 'c) -> Re
 
 Run a command as this step, showing its latest line of output as the step's detail.
 Done if it exits successfully; otherwise failed, with its last lines of output under
-it. Returns everything it printed (stdout and stderr together).
+it. Returns its output, stdout and stderr together, as lines with colour codes, trailing
+spaces and blank lines taken out.
 
 ```rust
 use std::process::Command;
@@ -568,8 +569,8 @@ live.step("Install").command(Command::new("./install.sh")).stdin(Stdio::inherit(
 pub fn run(mut self) -> Result<String, RunError>
 ```
 
-Run the command, marking the step done or failed. Returns everything the command
-printed, stdout and stderr together.
+Run the command, marking the step done or failed. Returns its output, stdout and
+stderr together, as lines with colour codes, trailing spaces and blank lines taken out.
 
 **Errors**
 

@@ -991,7 +991,8 @@ impl Step {
 
     /// Run a command as this step, showing its latest line of output as the step's detail.
     /// Done if it exits successfully; otherwise failed, with its last lines of output under
-    /// it. Returns everything it printed (stdout and stderr together).
+    /// it. Returns its output, stdout and stderr together, as lines with colour codes, trailing
+    /// spaces and blank lines taken out.
     ///
     /// ```no_run
     /// use std::process::Command;
