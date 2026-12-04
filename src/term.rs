@@ -947,10 +947,47 @@ pub(crate) fn push_back_input(_: &[u8]) {}
 
 // MARK: - Ctrl-C
 
-/// Start or stop living through Ctrl-C, for an app that's handed the console to a command.
-#[cfg(windows)]
-pub(crate) fn pass_ctrl_c(on: bool) -> bool {
-    win::pass_ctrl_c(on)
+/// While it lives, Ctrl-C reaches a command the program is running (an editor, a pager, a
+/// login) and not the program itself, which carries on once the command is done.
+pub(crate) struct PassCtrlC {
+    #[cfg(unix)]
+    prev: usize,
+    #[cfg(windows)]
+    set: bool,
+}
+
+/// A handler that does nothing, rather than ignoring the signal: commands inherit an ignored
+/// signal, so Ctrl-C couldn't stop them either, while a handler is reset for them.
+#[cfg(unix)]
+extern "C" fn pass(_: i32) {}
+
+#[cfg(unix)]
+const SIG_ERR: usize = usize::MAX;
+
+impl PassCtrlC {
+    pub(crate) fn new() -> PassCtrlC {
+        PassCtrlC {
+            // SAFETY: `pass` does nothing at all, which is async-signal-safe
+            #[cfg(unix)]
+            prev: unsafe { signal(SIGINT, pass as extern "C" fn(i32) as usize) },
+            #[cfg(windows)]
+            set: win::pass_ctrl_c(true),
+        }
+    }
+}
+
+impl Drop for PassCtrlC {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if self.prev != SIG_ERR {
+            // SAFETY: the previous handler, as signal() returned it
+            unsafe { signal(SIGINT, self.prev) };
+        }
+        #[cfg(windows)]
+        if self.set {
+            win::pass_ctrl_c(false);
+        }
+    }
 }
 
 /// What Ctrl-C does while tinsel draws something live: a spinner, progress bar, steps, a
@@ -1277,9 +1314,7 @@ mod disposition {
     ))
 ))]
 mod disposition {
-    use super::signal;
-
-    const SIG_ERR: usize = usize::MAX;
+    use super::{SIG_ERR, signal};
 
     /// What a signal does: only its handler, here.
     #[derive(Clone, Copy)]

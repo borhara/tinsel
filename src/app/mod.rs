@@ -1242,7 +1242,7 @@ fn suspended(f: &mut dyn FnMut()) -> io::Result<()> {
     print_kept();
 
     {
-        let _ctrl_c = interrupt::Pass::new();
+        let _ctrl_c = term::PassCtrlC::new();
         f();
     }
 
@@ -1265,67 +1265,6 @@ fn suspended(f: &mut dyn FnMut()) -> io::Result<()> {
 /// End the running app's loop with `error`, before its next frame.
 fn lose(error: io::Error) {
     LOST.with(|l| *l.borrow_mut() = Some(error));
-}
-
-/// Ctrl-C while suspended: the app survives it, and whatever it's running gets it.
-#[cfg(unix)]
-mod interrupt {
-    unsafe extern "C" {
-        fn signal(sig: i32, handler: usize) -> usize;
-    }
-
-    const SIGINT: i32 = 2;
-    const SIG_ERR: usize = usize::MAX;
-
-    // a handler that does nothing, rather than ignoring the signal: ignoring is inherited by
-    // the commands run, so they couldn't be stopped either, while a handler is reset for them
-    extern "C" fn pass(_: i32) {}
-
-    pub(super) struct Pass(usize);
-
-    impl Pass {
-        pub(super) fn new() -> Pass {
-            // SAFETY: `pass` does nothing at all, which is async-signal-safe
-            Pass(unsafe { signal(SIGINT, pass as extern "C" fn(i32) as usize) })
-        }
-    }
-
-    impl Drop for Pass {
-        fn drop(&mut self) {
-            // SAFETY: the previous handler, as signal() returned it
-            (self.0 != SIG_ERR).then(|| unsafe { signal(SIGINT, self.0) });
-        }
-    }
-}
-
-#[cfg(windows)]
-mod interrupt {
-    pub(super) struct Pass(bool);
-
-    impl Pass {
-        pub(super) fn new() -> Pass {
-            Pass(crate::term::pass_ctrl_c(true))
-        }
-    }
-
-    impl Drop for Pass {
-        fn drop(&mut self) {
-            if self.0 {
-                crate::term::pass_ctrl_c(false);
-            }
-        }
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-mod interrupt {
-    pub(super) struct Pass;
-
-    impl Pass {
-        pub(super) fn new() -> Pass {
-            Pass
-        }
-    }
 }
 
 /// Read keys and mouse reports until told to stop, sending each as an event. `read` fills
@@ -2212,7 +2151,7 @@ pub(crate) mod tests {
         }
         // drawing tests elsewhere set their own Ctrl-C handler; capturing keeps them apart
         crate::output::capture(|| {
-            let pass = interrupt::Pass::new();
+            let pass = term::PassCtrlC::new();
             // SAFETY: SIGINT goes to `pass`, which does nothing
             assert_eq!(unsafe { raise(2) }, 0);
             drop(pass);

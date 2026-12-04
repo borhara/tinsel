@@ -118,6 +118,8 @@ impl Block {
             // colours, quit if it fits after all, and leave the text on screen afterwards
             cmd.env("LESS", "-RFX");
         }
+        // less uses Ctrl-C to stop a search; without this it would kill us too
+        let _ctrl_c = crate::term::PassCtrlC::new();
         let Ok(mut child) = cmd.spawn() else {
             return self.print();
         };
