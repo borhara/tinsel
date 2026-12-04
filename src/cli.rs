@@ -292,19 +292,27 @@ impl Cli {
             .into_iter()
             .map(|a| a.into().to_string_lossy().into_owned())
             .collect();
-        let mut parsed = Args::new(self);
-        self.parse_into(&args, &mut parsed, None, &self.name)?;
+        let mut levels = vec![(self, Args::new(self))];
+        self.parse_into(&args, &mut levels, &self.name)?;
+        // nest each subcommand's Args inside its parent's
+        let (mut cli, mut parsed) = levels.pop().unwrap_or_else(|| (self, Args::new(self)));
+        while let Some((parent, mut above)) = levels.pop() {
+            above.command = Some((cli.name.clone(), Box::new(parsed)));
+            (cli, parsed) = (parent, above);
+        }
         Ok(parsed)
     }
 
-    /// Parse `args` into `out`, handing flags this command doesn't know to its `parent`.
-    fn parse_into(
-        &self,
+    /// Parse `args` into the last of `levels`, which is this command. Flags it doesn't know
+    /// go to the nearest command above it that does, so a program's flags work in every
+    /// subcommand. A subcommand found pushes its own level.
+    fn parse_into<'a>(
+        &'a self,
         args: &[String],
-        out: &mut Args,
-        mut parent: Option<(&Cli, &mut Args)>,
+        levels: &mut Vec<(&'a Cli, Args)>,
         path: &str,
     ) -> Result<(), CliError> {
+        let here = levels.len() - 1;
         let mut positional = Vec::new();
         let mut rest = args.iter();
         let mut only_args = false;
@@ -321,10 +329,9 @@ impl Cli {
                         continue;
                     };
                     let rest: Vec<String> = rest.cloned().collect();
-                    let mut sub = Args::new(command);
-                    command.parse_into(&rest, &mut sub, Some((self, &mut *out)), &format!("{path} {word}"))?;
-                    out.command = Some((command.name.clone(), Box::new(sub)));
-                    return self.check_args(positional, out, path);
+                    levels.push((command, Args::new(command)));
+                    command.parse_into(&rest, levels, &format!("{path} {word}"))?;
+                    return self.check_args(positional, &mut levels[here].1, path);
                 }
                 positional.push(word.clone());
                 continue;
@@ -344,12 +351,7 @@ impl Cli {
                     let mut names = Vec::new();
                     for (i, c) in chars.iter().enumerate() {
                         let name = format!("-{c}");
-                        // program flags work in subcommands too, so check those as well
-                        let takes = match (self.find(&name), parent.as_ref()) {
-                            (Some(f), _) => self.flags[f].value.is_some(),
-                            (None, Some((p, _))) => p.find(&name).is_some_and(|f| p.flags[f].value.is_some()),
-                            _ => false,
-                        };
+                        let takes = owner(levels, &name).is_some_and(|(l, f)| levels[l].0.flags[f].value.is_some());
                         let after: String = chars[i + 1..].iter().collect();
                         if takes && !after.is_empty() {
                             names.push((name, Some(after)));
@@ -364,23 +366,19 @@ impl Cli {
                 if self.builtin(&name, "-h", "--help") {
                     return Err(CliError::new(CliErrorKind::Help, self.help_as(path)));
                 }
-                // a subcommand without a version of its own has the program's
-                let version = self
-                    .version
-                    .as_deref()
-                    .or(parent.as_ref().and_then(|(p, _)| p.version.as_deref()));
+                // a subcommand without a version of its own has the nearest one above it
+                let version = levels[..=here].iter().rev().find_map(|(cli, _)| cli.version.as_deref());
                 if let Some(version) = version.filter(|_| self.builtin(&name, "-V", "--version")) {
                     let program = path.split(' ').next().unwrap_or(path);
                     let line = format!("{program} {version}");
                     return Err(CliError::new(CliErrorKind::Version(line), self.help_as(path)));
                 }
-                let program = parent.as_ref().map(|(p, _)| *p);
-                let (cli, into): (&Cli, &mut Args) = match (self.find(&name), parent.as_mut()) {
-                    (Some(_), _) => (self, &mut *out),
-                    (None, Some((p, a))) if p.find(&name).is_some() => (*p, &mut **a),
-                    _ => return Err(self.unknown_flag(&name, program, path)),
+                let Some((level, f)) = owner(levels, &name) else {
+                    let above: Vec<&Cli> = levels[..here].iter().map(|(cli, _)| *cli).collect();
+                    return Err(self.unknown_flag(&name, &above, path));
                 };
-                let flag = &cli.flags[cli.find(&name).unwrap_or_default()];
+                let (cli, into) = &mut levels[level];
+                let flag = &cli.flags[f];
                 let key = flag.shown();
                 match (&flag.value, inline) {
                     (None, Some(_)) => {
@@ -405,7 +403,7 @@ impl Cli {
                 }
             }
         }
-        self.check_args(positional, out, path)
+        self.check_args(positional, &mut levels[here].1, path)
     }
 
     /// Whether `name` is the built-in `short` or `long`, and not one of this command's own.
@@ -439,12 +437,12 @@ impl Cli {
         Ok(())
     }
 
-    /// A flag neither this command nor its `program` knows, with the closest either has.
-    fn unknown_flag(&self, name: &str, program: Option<&Cli>, path: &str) -> CliError {
+    /// A flag neither this command nor any command `above` it knows, with the closest any has.
+    fn unknown_flag(&self, name: &str, above: &[&Cli], path: &str) -> CliError {
         let known = self
             .flags
             .iter()
-            .chain(program.into_iter().flat_map(|p| &p.flags))
+            .chain(above.iter().flat_map(|p| &p.flags))
             .filter_map(|f| f.long.as_ref().map(|l| format!("--{l}")));
         let hint = match closest(name, known) {
             Some(near) => format!("did you mean {near}?"),
@@ -462,6 +460,16 @@ impl Cli {
         let report = Report::new(format!("there's no {path} {word} command")).hint(hint);
         CliError::new(CliErrorKind::UnknownCommand(word.into()), self.help_as(path)).report(report)
     }
+}
+
+/// The nearest of `levels`, from the last up, with a flag called `name`: which level, and
+/// which of its flags.
+fn owner(levels: &[(&Cli, Args)], name: &str) -> Option<(usize, usize)> {
+    levels
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, (cli, _))| Some((i, cli.find(name)?)))
 }
 
 /// The candidate closest to `typed`, if one is close enough to be a typo of it.
@@ -920,6 +928,28 @@ mod tests {
         // nothing close enough to suggest
         let report = hint(&cli, &["zzzzzz"]);
         assert!(report.contains("run deploy --help to see the commands"), "{report}");
+    }
+
+    #[test]
+    fn program_flags_work_in_nested_subcommands() {
+        let cli = Cli::new("git", "x")
+            .flag("-v, --verbose", "loud")
+            .version("1.0")
+            .command(
+                Cli::new("remote", "y")
+                    .flag("-n, --name <NAME>", "name")
+                    .command(Cli::new("add", "z").arg("<URL>", "url")),
+            );
+        let args = cli.try_parse_from(["remote", "add", "-v", "-nup", "x.git"]).unwrap();
+        assert!(args.flag("verbose"));
+        let (_, remote) = args.command().unwrap();
+        assert_eq!(remote.value("name"), Some("up"));
+        let (name, add) = remote.command().unwrap();
+        assert_eq!((name, add.arg("url")), ("add", Some("x.git")));
+        let err = cli.try_parse_from(["remote", "add", "-V"]).unwrap_err();
+        assert!(matches!(err.kind(), CliErrorKind::Version(v) if v == "git 1.0"));
+        let report = hint(&cli, &["remote", "add", "--verbos"]);
+        assert!(report.contains("did you mean --verbose?"), "{report}");
     }
 
     #[test]
