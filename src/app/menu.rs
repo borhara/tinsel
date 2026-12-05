@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use super::{Event, Frame, Key, Mouse, MouseKind, Pen, Rect, Spans, Widget};
+use super::{Event, Frame, Key, Mouse, MouseKind, Pen, Rect, Scrollbar, Spans, Widget};
 use crate::style::mix;
 use crate::style::palette::{BERRY, LINE, MUTED, ROSE, SOFT, TEXT, TRACK};
 use crate::text;
@@ -54,6 +54,9 @@ pub struct Menu {
     at: (usize, usize),
     // where it was last drawn, for hit-testing clicks
     drawn: Cell<Rect>,
+    max_rows: Option<usize>,
+    // the first row showing, of the items and rules, while they don't all fit
+    top: Cell<usize>,
 }
 
 impl Menu {
@@ -72,9 +75,20 @@ impl Menu {
             highlighted: 0,
             at: (0, 0),
             drawn: Cell::new(Rect::default()),
+            max_rows: None,
+            top: Cell::new(0),
         };
         menu.highlighted = menu.first();
         menu
+    }
+
+    /// Show at most this many rows (items and rules), scrolling through the rest with a
+    /// scrollbar on the right edge. It scrolls anyway where the screen's too short for all
+    /// of them.
+    #[must_use]
+    pub fn max_rows(mut self, rows: usize) -> Self {
+        self.max_rows = Some(rows.max(1));
+        self
     }
 
     /// Text on the right of item `index`, quieter: its key, `⌃C`, or `…` for one that asks more.
@@ -213,14 +227,20 @@ impl Menu {
 
     /// Which item is on row `row` of the box, counting its top border as 0.
     fn item_on_row(&self, row: usize) -> Option<usize> {
-        let mut y = 1;
+        let line = (self.top.get() + row).checked_sub(1)?;
+        self.lines().get(line).copied().flatten()
+    }
+
+    /// The box's rows between its edges, each an item's index or a rule.
+    fn lines(&self) -> Vec<Option<usize>> {
+        let mut out = Vec::with_capacity(self.items.len());
         for (i, item) in self.items.iter().enumerate() {
-            if y == row {
-                return Some(i);
+            out.push(Some(i));
+            if item.rule_after {
+                out.push(None);
             }
-            y += 1 + usize::from(item.rule_after);
         }
-        None
+        out
     }
 
     /// The width and height of the box.
@@ -228,8 +248,8 @@ impl Menu {
         let label = self.items.iter().map(|i| text::width(&i.label)).max().unwrap_or(0);
         let hint = self.items.iter().map(|i| text::width(&i.hint)).max().unwrap_or(0);
         let hint = if hint == 0 { 0 } else { hint + 2 };
-        let rules = self.items.iter().filter(|i| i.rule_after).count();
-        (label + hint + 6, self.items.len() + rules + 2)
+        let rows = self.lines().len().min(self.max_rows.unwrap_or(usize::MAX));
+        (label + hint + 6, rows + 2)
     }
 
     /// Draw the box with its top left as near `at` as fits in `area`.
@@ -249,12 +269,24 @@ impl Menu {
         let across = "─".repeat(w - 2);
         frame.print_in(rect, 0, &format!("╭{across}╮"), edge);
         frame.print_in(rect, h - 1, &format!("╰{across}╯"), edge);
+        let lines = self.lines();
+        let rows = h - 2;
+        let at = lines.iter().position(|l| *l == Some(self.highlighted)).unwrap_or(0);
+        let top = super::keep_in_view(self.top.get().min(lines.len().saturating_sub(rows)), at, rows);
+        self.top.set(top);
         let inner = Rect::new(x + 1, y, w - 2, h);
-        let mut row = 1;
-        for (i, item) in self.items.iter().enumerate() {
-            if row >= h - 1 {
-                break;
-            }
+        for (row, line) in lines
+            .iter()
+            .enumerate()
+            .skip(top)
+            .take(rows)
+            .map(|(n, l)| (n - top + 1, l))
+        {
+            let Some(i) = *line else {
+                frame.print_in(rect, row, &format!("├{across}┤"), edge);
+                continue;
+            };
+            let item = &self.items[i];
             frame.put(x, y + row, '│', edge);
             frame.put(x + w - 1, y + row, '│', edge);
             let lit = i == self.highlighted && item.enabled;
@@ -277,11 +309,10 @@ impl Menu {
             if lit {
                 frame.tint(inner.row(row), mix(TRACK, BERRY, 0.35));
             }
-            row += 1;
-            if item.rule_after && row < h - 1 {
-                frame.print_in(rect, row, &format!("├{across}┤"), edge);
-                row += 1;
-            }
+        }
+        if lines.len() > rows {
+            let bar = Rect::new(x + w - 1, y + 1, 1, rows);
+            frame.render(bar, Scrollbar::new(top, lines.len()).color(ROSE));
         }
     }
 }
@@ -500,6 +531,28 @@ mod tests {
         assert_eq!(menu.handle(&click(4, 4)), Some(Choice::Picked(1)));
         assert_eq!(menu.handle(&click(4, 3)), None, "the rule");
         assert_eq!(menu.handle(&click(19, 9)), Some(Choice::Dismissed));
+    }
+
+    #[test]
+    fn a_long_menu_scrolls_to_keep_the_highlight_in_view() {
+        let mut menu = Menu::new((0..10).map(|n| format!("item {n}"))).max_rows(3);
+        let mut frame = Frame::new(20, 10);
+        for _ in 0..5 {
+            menu.handle(&key(Key::Down));
+        }
+        frame.render(frame.area(), &menu);
+        let shown = frame.snapshot().plain();
+        assert!(shown.contains("item 5") && !shown.contains("item 2"), "{shown}");
+        // the box's top is row 0, and item 5 is the last of the three rows
+        assert_eq!(menu.handle(&click(3, 2)), Some(Choice::Picked(4)));
+        let short = Menu::new((0..10).map(|n| format!("item {n}")));
+        let mut frame = Frame::new(20, 5);
+        frame.render(frame.area(), &short);
+        assert_eq!(
+            frame.snapshot().plain().lines().count(),
+            5,
+            "it scrolls in a short screen too"
+        );
     }
 
     #[test]

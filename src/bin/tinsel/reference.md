@@ -6785,6 +6785,14 @@ pub fn new<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self
 A menu of these items, the first highlighted.
 
 ```rust
+pub fn max_rows(mut self, rows: usize) -> Self
+```
+
+Show at most this many rows (items and rules), scrolling through the rest with a
+scrollbar on the right edge. It scrolls anyway where the screen's too short for all
+of them.
+
+```rust
 pub fn hint(mut self, index: usize, hint: impl Into<String>) -> Self
 ```
 
