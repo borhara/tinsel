@@ -229,7 +229,7 @@ impl Widget for Radio {
 /// assert!(region.is_open());
 /// let mut frame = Frame::new(16, 6);
 /// frame.render(frame.area(), &region);
-/// assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ eu-west-2  │"));
+/// assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ › eu-west-2  │"));
 ///
 /// region.handle(&Event::Key(Key::Down));
 /// assert!(region.handle(&Event::Key(Key::Enter)));

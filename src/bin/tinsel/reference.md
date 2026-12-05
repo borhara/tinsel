@@ -4092,7 +4092,7 @@ region.handle(&Event::Key(Key::Enter));
 assert!(region.is_open());
 let mut frame = Frame::new(16, 6);
 frame.render(frame.area(), &region);
-assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ eu-west-2  │"));
+assert_eq!(frame.snapshot().plain().lines().nth(2), Some("│ › eu-west-2  │"));
 
 region.handle(&Event::Key(Key::Down));
 assert!(region.handle(&Event::Key(Key::Enter)));
@@ -6766,11 +6766,11 @@ use tinsel::app::{Choice, Event, Frame, Key, Menu};
 
 tinsel::set_color_mode(tinsel::ColorMode::None);
 let mut menu = Menu::new(["Copy", "Paste", "Delete"]).hint(0, "⌃C").disabled(1).rule_after(1).at(1, 0);
-let mut frame = Frame::new(16, 6);
+let mut frame = Frame::new(17, 6);
 frame.render(frame.area(), &menu);
 assert_eq!(
     frame.snapshot().plain(),
-    " ╭────────────╮\n │ Copy    ⌃C │\n │ Paste      │\n ├────────────┤\n │ Delete     │\n ╰────────────╯"
+    " ╭──────────────╮\n │ › Copy    ⌃C │\n │   Paste      │\n ├──────────────┤\n │   Delete     │\n ╰──────────────╯"
 );
 menu.handle(&Event::Key(Key::Down));
 assert_eq!(menu.handle(&Event::Key(Key::Enter)), Some(Choice::Picked(2)));

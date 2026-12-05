@@ -38,11 +38,11 @@ struct Item {
 ///
 /// tinsel::set_color_mode(tinsel::ColorMode::None);
 /// let mut menu = Menu::new(["Copy", "Paste", "Delete"]).hint(0, "⌃C").disabled(1).rule_after(1).at(1, 0);
-/// let mut frame = Frame::new(16, 6);
+/// let mut frame = Frame::new(17, 6);
 /// frame.render(frame.area(), &menu);
 /// assert_eq!(
 ///     frame.snapshot().plain(),
-///     " ╭────────────╮\n │ Copy    ⌃C │\n │ Paste      │\n ├────────────┤\n │ Delete     │\n ╰────────────╯"
+///     " ╭──────────────╮\n │ › Copy    ⌃C │\n │   Paste      │\n ├──────────────┤\n │   Delete     │\n ╰──────────────╯"
 /// );
 /// menu.handle(&Event::Key(Key::Down));
 /// assert_eq!(menu.handle(&Event::Key(Key::Enter)), Some(Choice::Picked(2)));
@@ -229,7 +229,7 @@ impl Menu {
         let hint = self.items.iter().map(|i| text::width(&i.hint)).max().unwrap_or(0);
         let hint = if hint == 0 { 0 } else { hint + 2 };
         let rules = self.items.iter().filter(|i| i.rule_after).count();
-        (label + hint + 4, self.items.len() + rules + 2)
+        (label + hint + 6, self.items.len() + rules + 2)
     }
 
     /// Draw the box with its top left as near `at` as fits in `area`.
@@ -263,7 +263,13 @@ impl Menu {
                 (true, true) => Pen::fg(TEXT).bold(),
                 (true, false) => Pen::fg(SOFT),
             };
-            frame.print_spans(inner, row, &Spans::new().raw(" ").push(pen, item.label.as_str()));
+            // marked as well as lit, so it still shows without colour
+            let lead = if lit {
+                Spans::new().raw(" ").paint(ROSE, "› ")
+            } else {
+                Spans::new().raw("   ")
+            };
+            frame.print_spans(inner, row, &lead.push(pen, item.label.as_str()));
             if !item.hint.is_empty() {
                 let room = Rect::new(inner.x, inner.y, inner.width - 1, inner.height);
                 frame.print_right(room, row, &crate::paint(if lit { ROSE } else { MUTED }, &item.hint));
@@ -502,7 +508,7 @@ mod tests {
         let mut frame = Frame::new(20, 10);
         frame.render(frame.area(), &menu);
         let shown = frame.snapshot().plain();
-        assert_eq!(shown.lines().nth(6), Some("            ╭──────╮"), "{shown}");
+        assert_eq!(shown.lines().nth(6), Some("          ╭────────╮"), "{shown}");
     }
 
     #[test]
