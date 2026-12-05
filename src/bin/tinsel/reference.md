@@ -6816,6 +6816,23 @@ Move its top left corner to `x`, `y`, as for a menu opened where someone clicked
 and highlight its first item again.
 
 ```rust
+pub fn set_highlighted(&mut self, index: usize)
+```
+
+Highlight item `index`, as a dropdown does its choice when it opens, or a list of
+past states the one you're in. An item that's greyed out can't be highlighted.
+
+```rust
+use tinsel::app::Menu;
+
+let mut menu = Menu::new(["Undo", "Redo", "Delete"]).disabled(1);
+menu.set_highlighted(2);
+assert_eq!(menu.highlighted(), 2);
+menu.set_highlighted(1);
+assert_eq!(menu.highlighted(), 2, "greyed out");
+```
+
+```rust
 pub fn highlighted(&self) -> usize
 ```
 

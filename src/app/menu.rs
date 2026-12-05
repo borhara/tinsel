@@ -119,8 +119,19 @@ impl Menu {
         self.highlighted = self.first();
     }
 
-    /// Highlight item `index`, as a dropdown does its choice when it opens.
-    pub(super) fn highlight(&mut self, index: usize) {
+    /// Highlight item `index`, as a dropdown does its choice when it opens, or a list of
+    /// past states the one you're in. An item that's greyed out can't be highlighted.
+    ///
+    /// ```
+    /// use tinsel::app::Menu;
+    ///
+    /// let mut menu = Menu::new(["Undo", "Redo", "Delete"]).disabled(1);
+    /// menu.set_highlighted(2);
+    /// assert_eq!(menu.highlighted(), 2);
+    /// menu.set_highlighted(1);
+    /// assert_eq!(menu.highlighted(), 2, "greyed out");
+    /// ```
+    pub fn set_highlighted(&mut self, index: usize) {
         if self.items.get(index).is_some_and(|i| i.enabled) {
             self.highlighted = index;
         }

@@ -304,7 +304,7 @@ impl Dropdown {
     fn open(&mut self) {
         let drawn = self.drawn.get();
         let mut menu = Menu::new(self.options.iter().cloned()).at(drawn.x.saturating_sub(1), drawn.y + 1);
-        menu.highlight(self.selected);
+        menu.set_highlighted(self.selected);
         self.menu = Some(menu);
     }
 
