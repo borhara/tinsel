@@ -113,12 +113,12 @@ struct Running {
     start: Instant,
     size: (usize, usize),
     ambient: Ambient,
-    // when the frame asked for comes due, on the app's clock; None while nothing was asked for
+    // when the requested frame is due, on the app's clock; None if none was requested
     due: Option<f64>,
-    // something happened since the last frame, so the next is drawn whenever it's asked for
+    // something changed since the last frame, so draw the next one whenever the page asks
     dirty: bool,
-    // the last frame, for the page to read out of memory, and whether it differs from the one
-    // before, which the page needn't put in place again
+    // the last frame, for the page to read from memory, and whether it changed from the one
+    // before (if not, the page can skip updating)
     drawn: String,
     changed: bool,
     _clock: Clock,
@@ -135,8 +135,8 @@ fn with<T>(f: impl FnOnce(&mut Running) -> T) -> T {
     RUNNING.with(|r| f(r.borrow_mut().as_mut().expect("the page starts the app first")))
 }
 
-// an event, and whether the app quit on it, as Ctrl-C quits it whatever it says unless it says
-// otherwise, the way the terminal's loop has it
+// send an event and return whether the app quit. As in the terminal loop, Ctrl-C quits
+// unless the app handles it
 fn send(r: &mut Running, event: &Event) -> bool {
     r.dirty = true;
     let quit = r.app.event(event) == Flow::Quit;
@@ -145,7 +145,7 @@ fn send(r: &mut Running, event: &Event) -> bool {
 
 #[doc(hidden)]
 pub fn __start(width: usize, height: usize, light: bool, touch: bool, app: impl FnOnce() -> Box<dyn App>) {
-    // the message kept for the page, and passed on as before, which a page shows in its console
+    // keep the message for the page and also pass it to the previous hook (the page's console)
     static HOOKED: std::sync::Once = std::sync::Once::new();
     HOOKED.call_once(|| {
         let before = std::panic::take_hook();
@@ -170,7 +170,7 @@ pub fn __start(width: usize, height: usize, light: bool, touch: bool, app: impl 
         _clock: Clock::start(start),
         measured: Measured::start((width, height)),
     };
-    // told before the first frame, so it can lay itself out before it's drawn
+    // send the size before the first frame so the app can lay itself out
     send(&mut running, &Event::Resize { width, height });
     RUNNING.with(|r| *r.borrow_mut() = Some(running));
 }
@@ -192,7 +192,7 @@ pub fn __resize(width: usize, height: usize) {
 /// Down. 1 when the app quit on it.
 #[doc(hidden)]
 pub fn __key(kind: u32, ch: u32) -> u32 {
-    // a character that isn't one is dropped, rather than pressed as something else
+    // drop an invalid code point instead of pressing something else
     let Some(c) = char::from_u32(ch) else { return 0 };
     let key = match kind {
         0 => Key::Char(c),
@@ -253,7 +253,7 @@ pub fn __frame() -> *const u8 {
         if !r.dirty && !due {
             return r.drawn.as_ptr();
         }
-        // the frame asked for is due: time passed, as far as the app is concerned
+        // the requested frame is due, so the app gets a tick
         if due && !r.dirty {
             r.app.event(&Event::Tick);
         }
@@ -326,7 +326,7 @@ mod tests {
         assert!(touch());
         assert!(shown().contains("pressed 0"));
         assert_eq!(__changed(), 1);
-        // nothing happened, so nothing's drawn
+        // nothing changed, so nothing is drawn
         shown();
         assert_eq!(__changed(), 0);
         assert_eq!(__key(0, 'j' as u32), 0);
@@ -340,12 +340,12 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    // what an app was sent, and the time and ambient time of the last frame it drew
+    // the events an app received, and the time and ambient time of its last frame
     type Seen = Rc<RefCell<Vec<Event>>>;
     type Clocks = Rc<Cell<(f64, f64)>>;
 
-    // an app that keeps what it was sent and the clocks of the frames it drew, asking for
-    // another frame `wait` seconds after each while it's waiting for a tick
+    // an app that records its events and frame clocks, and asks for another frame `wait`
+    // seconds after each one while it's waiting for a tick
     #[derive(Default)]
     struct Recorder {
         seen: Seen,

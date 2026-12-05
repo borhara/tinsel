@@ -16,7 +16,7 @@ pub fn duration(d: Duration) -> String {
     if s < 1.0 {
         return format!("{}ms", d.as_millis());
     }
-    // rounded before the unit is picked, so 59.96s reads 1m00s rather than 60.0s
+    // round before picking the unit, so 59.96s reads 1m00s instead of 60.0s
     let tenths = (s * 10.0).round();
     if tenths < 600.0 {
         return format!("{:.1}s", tenths / 10.0);
@@ -89,7 +89,7 @@ pub fn ago_long(d: Duration) -> String {
         60..3_600 => (s / 60, "minute"),
         3_600..86_400 => (s / 3_600, "hour"),
         86_400..604_800 => (s / 86_400, "day"),
-        // a month and a year as their average lengths
+        // months and years use their average lengths
         604_800..2_629_800 => (s / 604_800, "week"),
         2_629_800..31_557_600 => (s / 2_629_800, "month"),
         _ => (s / 31_557_600, "year"),

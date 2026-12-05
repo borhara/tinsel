@@ -41,7 +41,7 @@ impl From<crate::keys::Key> for Key {
             K::End => Key::End,
             K::PageUp => Key::PageUp,
             K::PageDown => Key::PageDown,
-            // as a terminal sends them, which the questions read the same way
+            // map them the way a terminal sends them, so prompts read them the same way
             K::Alt('b') | K::Mod(_, NamedKey::Left) => Key::WordLeft,
             K::Alt('f') | K::Mod(_, NamedKey::Right) => Key::WordRight,
             K::Mod(_, NamedKey::Backspace) => Key::Ctrl('w'),
@@ -91,7 +91,7 @@ pub fn typed(text: &str) -> Vec<crate::keys::Key> {
 #[derive(Debug)]
 #[must_use = "the script stops when this is dropped"]
 pub struct Script {
-    // tied to the thread whose questions it answers
+    // !Send: it only answers questions on the thread that created it
     _thread: std::marker::PhantomData<*const ()>,
 }
 

@@ -177,7 +177,7 @@ impl Rect {
 
     /// Whether the cell at `x`, `y` is inside: which panel a click landed in.
     pub fn contains(self, x: usize, y: usize) -> bool {
-        // saturating, so a rectangle reaching past the edge of the numbers can't overflow
+        // saturating, so a rect near usize::MAX can't overflow
         (self.x..self.x.saturating_add(self.width)).contains(&x)
             && (self.y..self.y.saturating_add(self.height)).contains(&y)
     }
@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(split(100, 0, &[Fixed(10), Percent(20), Fill(1)]), [10, 20, 70]);
         assert_eq!(split(10, 0, &[Fill(1), Fill(2)]), [3, 7]);
         assert_eq!(split(11, 1, &[Fill(1), Fill(1)]), [5, 5]);
-        // too little room: fixed pieces get what's there, in order
+        // not enough room: fixed pieces get what's available, in order
         assert_eq!(split(5, 0, &[Fixed(4), Fixed(4), Fill(1)]), [4, 1, 0]);
     }
 
@@ -296,7 +296,7 @@ mod tests {
         assert!(r.contains(2, 1) && r.contains(11, 4));
         assert!(!r.contains(12, 1) && !r.contains(2, 5) && !r.contains(1, 1));
         assert!(Rect::new(0, 0, 0, 3).is_empty() && !r.is_empty());
-        // weights of zero get nothing, and no fills at all leaves the rest unused
+        // zero weights get nothing, and with no fills at all the leftover space is unused
         assert_eq!(split(10, 0, &[Fill(0), Fill(1)]), [0, 10]);
         assert_eq!(split(10, 0, &[Fixed(2)]), [2]);
         assert_eq!(split(10, 0, &[Fill(0)]), [0]);

@@ -197,7 +197,7 @@ impl Table {
         self.rows.sort_by(|a, b| {
             let (a, b) = (cell(a), cell(b));
             let order = if numeric {
-                // cells that aren't numbers go last whichever way round
+                // non-numbers go last in both directions
                 match (parse_number(&a, bytes), parse_number(&b, bytes)) {
                     (Some(x), Some(y)) => x.total_cmp(&y),
                     (Some(_), None) => return Ordering::Less,
@@ -332,7 +332,7 @@ impl Table {
         let inner = l.widths.iter().sum::<usize>() + 3 * l.cols.saturating_sub(1);
         let frame = |s: &str| paint(mix(LINE, ROSE, 0.35), s);
         let dots = |s: &str| paint(mix(BLUSH, TRACK, 0.55), s);
-        // what goes between the frame's edges: a 2-column lead (where ✦ goes), the row, 2 spaces
+        // what goes between the border edges: a 2-column lead (for ✦), the row, then 2 spaces
         let wrap = |lead: &str, inside: String, band: Option<Rgb>| {
             if boxed {
                 let inside = format!("{lead}{}  ", text::pad(&inside, inner));
@@ -373,7 +373,7 @@ impl Table {
             out.push(wrap("  ", line, None));
         }
         out.push(rule());
-        // once any row wraps, a blank line between rows shows where each one ends
+        // once any row wraps, put a blank line between rows so you can see where each ends
         let divided = l.rows.iter().any(|(r, _)| height(r) > 1);
         for (n, (cells, marked)) in l.rows.iter().enumerate() {
             if divided && n > 0 {

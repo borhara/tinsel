@@ -85,7 +85,7 @@ const VS16: char = '\u{FE0F}';
 fn cluster(s: &str) -> (usize, usize) {
     let mut chars = s.chars();
     let Some(first) = chars.next() else { return (0, 0) };
-    // tinsel's frames draw a tab as one space, so it's measured as one
+    // frames draw a tab as one space, so count it as one column
     if first == '\t' {
         return (1, 1);
     }
@@ -105,7 +105,7 @@ fn cluster(s: &str) -> (usize, usize) {
     let mut joined = false;
     for c in chars {
         if joined {
-            // the emoji after a joiner is drawn as part of the one before it
+            // an emoji after a ZWJ is drawn as part of the one before it
             joined = false;
             if emoji && is_pictographic(c) {
                 len += c.len_utf8();
@@ -116,10 +116,10 @@ fn cluster(s: &str) -> (usize, usize) {
         if c == ZWJ {
             joined = true;
         } else if c == VS16 {
-            // asks for an emoji's picture, which takes two columns
+            // VS16 asks for emoji presentation, which takes two columns
             width = width.max(2);
         } else if emoji && is_skin_tone(c) {
-            // a skin tone colours the emoji before it
+            // a skin tone modifier applies to the emoji before it
         } else if !is_zero_width(c) {
             break;
         }
@@ -208,7 +208,7 @@ pub fn char_width(c: char) -> usize {
     }
 }
 
-// an ambiguous character that the terminal draws two columns wide
+// an East Asian ambiguous-width character the terminal draws two columns wide
 fn wide_ambiguous(c: char) -> bool {
     // check the setting first: it's an atomic load, while the table is a binary search
     crate::glyphs::ambiguous_wide() && in_table(tables::AMBIGUOUS, c) && crate::glyphs::ascii_for(c).is_none()
@@ -290,7 +290,7 @@ pub fn truncate_start(s: &str, cols: usize) -> String {
         return s.to_string();
     }
     let all: Vec<Token<'_>> = tokens(s).collect();
-    // the last stretch of text that fits beside the "…"
+    // the longest tail of the text that fits beside the "…"
     let mut used = 0;
     let mut start = all.len();
     for (i, token) in all.iter().enumerate().rev() {

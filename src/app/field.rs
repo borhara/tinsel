@@ -428,7 +428,7 @@ impl TextInput {
     /// Which character the box shows first, with `room` columns for the text, so the
     /// cursor stays in view, and how far in the cursor is then.
     fn scrolled(&self, room: usize) -> (usize, usize) {
-        // back from the cursor as far as fits, wide character and all, one at a time
+        // walk back from the cursor one character at a time (counting wide ones as 2) while it fits
         let under = self.value.get(self.at).map_or(1, |&c| char_width(c).max(1));
         let mut start = self.at;
         let mut x = 0;
@@ -467,9 +467,9 @@ impl Widget for TextInput {
             return;
         }
 
-        // scrolled so the cursor (one column past the end, at the end) stays in view
+        // scroll so the cursor stays visible, including when it's one column past the end
         let (start, x) = self.scrolled(room);
-        // only as much as fits, so a long value costs no more than a short one
+        // only process what fits, so a long value costs no more than a short one
         let mut used = 0;
         let shown: String = self.value[start..]
             .iter()
@@ -499,7 +499,7 @@ impl Widget for TextInput {
 /// being what `is_word` says. Returns whether `key` was one of them.
 pub(super) fn edit_line(line: &mut Vec<char>, at: &mut usize, key: Key, is_word: fn(char) -> bool) -> bool {
     let space = |c: char| c.is_whitespace();
-    // past any spaces, then a run of word characters, or else of anything but
+    // skip spaces, then a run of word characters, or else a run of non-word characters
     let word_start = |line: &[char], mut i: usize| {
         while i > 0 && space(line[i - 1]) {
             i -= 1;
@@ -626,7 +626,7 @@ mod tests {
         assert_eq!(drawn(&input, 20), "› abcdefghij");
         assert_eq!(drawn(&TextInput::new(), 0), "");
 
-        // wide characters scroll a whole one at a time, and a long value shows only its end
+        // wide characters scroll by a whole character, and a long value shows only its end
         input.set_focused(true);
         input.set_value(&("x".repeat(20_000) + "日本語"));
         assert_eq!(drawn(&input, 10), "› x日本語 ");
@@ -652,7 +652,7 @@ mod tests {
         typed(&mut input, &[Key::Home, Key::Delete]);
         assert_eq!(input.value(), "bc");
         let lit = crate::style::with_color_mode(ColorMode::TrueColor, || caret('x'));
-        // on a background, in whatever accent and theme the tests run in
+        // drawn on a background, whatever accent and theme the tests happen to use
         assert!(lit.contains("48;2;") && lit.contains('x'), "{lit:?}");
     }
 

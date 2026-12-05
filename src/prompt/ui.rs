@@ -5,7 +5,7 @@ use super::*;
 /// Raw keyboard input and a hidden cursor for as long as it lives, with every live display
 /// held still meanwhile so the question has the screen and the keys to itself.
 pub(super) struct Raw {
-    // raw mode goes off in drop, before the displays start watching stdin again
+    // raw mode is turned off in drop, before the displays go back to watching stdin
     mode: Option<RawMode>,
     _paused: crate::display::Paused,
     /// Whether it holds the guard on hangups and kills, to release on drop.
@@ -17,11 +17,11 @@ const LEAVE: &str = "\x1b[?2004l\x1b[?25h";
 
 impl Raw {
     fn enter() -> io::Result<Raw> {
-        // decide the theme first: finding out may mean asking the terminal, which needs stdin
+        // detect the theme first, since that may mean querying the terminal over stdin
         crate::style::theme();
-        // before raw mode, so each display's focus watch has handed the terminal back first
+        // pause displays before raw mode, so their focus watchers give up the terminal first
         let paused = crate::display::pause_all();
-        // the settings from before raw mode, for a hangup, a kill or an exit to put back
+        // save the pre-raw settings so SIGHUP, SIGTERM or exit() can restore them
         crate::term::remember_terminal();
         let mode = match RawMode::enter() {
             Ok(mode) => mode,
@@ -30,11 +30,11 @@ impl Raw {
                 return Err(e);
             }
         };
-        // what's left behind goes to stdout, so only when that's the terminal too: piped, it
-        // would end up in what the program printed
+        // the signal handler writes this to stdout, so only use it when stdout is the terminal;
+        // if it's piped it would end up in the program's output
         let leave = if io::stdout().is_terminal() { LEAVE } else { "" };
         let holds_termination = crate::term::guard_termination(leave);
-        // the cursor hidden, and pastes marked out, so a line break in one isn't Enter
+        // hide the cursor and turn on bracketed paste, so a newline in a paste isn't Enter
         eprint!("\x1b[?25l\x1b[?2004h");
         Ok(Raw {
             mode: Some(mode),
@@ -48,7 +48,8 @@ impl Drop for Raw {
     fn drop(&mut self) {
         eprint!("{LEAVE}");
         let _ = io::stderr().flush();
-        // the terminal put back before the guards come off, so a kill meanwhile still does it
+        // restore the terminal before releasing the signal guard, so a kill in between still
+        // leaves it tidy
         drop(self.mode.take());
         crate::term::unguard_termination(std::mem::take(&mut self.holds_termination));
         crate::term::forget_terminal();
@@ -102,7 +103,7 @@ pub(super) const PASTE_PATIENCE: usize = 30;
 /// The next key or paste, from bytes that `read` gives one at a time (`None` after a pause).
 pub(super) fn read_key(read: &mut dyn FnMut() -> io::Result<Option<u8>>) -> io::Result<Typed> {
     let first = loop {
-        // reads time out every 0.1s, which is what lets a lone Esc be told apart
+        // reads time out every 0.1s, which is how we tell a lone Esc from an escape sequence
         if let Some(b) = read()? {
             break b;
         }
@@ -157,7 +158,7 @@ pub(super) fn escape(read: &mut dyn FnMut() -> io::Result<Option<u8>>) -> io::Re
         Some(b'b') => Key::WordLeft,
         Some(b'f') => Key::WordRight,
         Some(127 | 8) => Key::Ctrl('w'),
-        // any other Alt key: not typing, and not a reason to give up on the question
+        // any other Alt key: ignore it, but don't cancel the question
         Some(_) => Key::Other,
     };
     Ok(Typed::Key(key))
@@ -171,13 +172,13 @@ pub(super) fn csi(read: &mut dyn FnMut() -> io::Result<Option<u8>>) -> io::Resul
         match read()? {
             Some(b @ 0x40..=0x7E) => break b,
             Some(b @ 0x20..=0x3F) if params.len() < LONGEST_SEQUENCE => params.push(b as char),
-            // cut short, or not a sequence after all: nothing anyone meant to type
+            // truncated or not really a sequence: ignore it
             _ => return Ok(Typed::Key(Key::Other)),
         }
     };
     let mut parts = params.split(';');
     let code = parts.next().unwrap_or("");
-    // 3 is Alt, 5 Ctrl, and so on: either moves a word at a time
+    // modifier 3 is Alt, 5 is Ctrl, etc.; any of them moves a word at a time
     let modified = parts.next().is_some_and(|m| m != "1");
     let key = match (last, code) {
         (b'C', _) if modified => Key::WordRight,
@@ -332,7 +333,7 @@ impl Ui {
 
     fn terminal() -> io::Result<Ui> {
         let raw = Raw::enter()?;
-        // a paste, handed out a key at a time
+        // the rest of a paste, handed out one key at a time
         let mut pasted = std::collections::VecDeque::new();
         Ok(Ui {
             keys: Box::new(move || {
@@ -464,8 +465,8 @@ pub(super) fn read_piped_line() -> Result<String> {
 
 /// A line read from a pipe or file, or `None` at the end of the input.
 pub(super) fn read_piped() -> Result<Option<String>> {
-    // stdin is a terminal but stderr isn't: someone is there, but would be typing an answer
-    // to a question they can't see
+    // stdin is a terminal but stderr isn't: someone's there, but they'd be answering a
+    // question they can't see
     if typing_blind() {
         return Err(Error::NotATerminal);
     }

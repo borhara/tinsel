@@ -73,7 +73,7 @@ pub fn fuzzy(text: &str, query: &str) -> Option<Fuzzy> {
 /// far as they'll go, if they're all there in order.
 fn subsequence(chars: &[char], query: &[char]) -> Option<Vec<usize>> {
     let lower: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
-    // the leftmost match, then each letter pulled right so they cluster
+    // find the leftmost match, then pull each letter right so the hits bunch together
     let mut hits = Vec::with_capacity(query.len());
     let mut from = 0;
     for q in query {
@@ -90,7 +90,7 @@ fn subsequence(chars: &[char], query: &[char]) -> Option<Vec<usize>> {
         hits[k] = latest;
         limit = latest;
     }
-    // and a letter just before the next one's place moves up to it
+    // and move each letter up next to the following one where possible
     for k in (0..hits.len().saturating_sub(1)).rev() {
         if hits[k] + 1 != hits[k + 1] && hits[k + 1] > 0 && lower[hits[k + 1] - 1] == query[k] {
             let lowest = if k == 0 { 0 } else { hits[k - 1] + 1 };

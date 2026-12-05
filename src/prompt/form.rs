@@ -1,4 +1,4 @@
-//! Several questions asked as one: back and forth between them, then a look over the answers.
+//! Several questions asked as one: move back and forth between them, then review the answers.
 
 use super::*;
 
@@ -221,7 +221,7 @@ impl Question<'_> {
 ///
 /// Each question is given a name to find its answer by. Without a terminal the questions are
 /// answered as they would be on their own (lines read from stdin, or what's `selected`), and
-/// there's nothing to look over.
+/// there's no review.
 ///
 /// ```no_run
 /// use tinsel::prompt::{Confirm, Form, Input, MultiSelect, Select};
@@ -294,7 +294,7 @@ impl<'a> Form<'a> {
         }
         let mut ui = Ui::open()?;
         let result = self.run(&mut ui);
-        // what's left on screen is the answers alone, or the question that was cancelled
+        // leave just the answers on screen, or the question that was cancelled
         if result.is_ok() {
             ui.draw(&[]);
         }
@@ -304,16 +304,16 @@ impl<'a> Form<'a> {
     fn run(&mut self, ui: &mut Ui) -> Result<Answers> {
         let count = self.questions.len();
         let mut answers: Vec<Option<Answer>> = vec![None; count];
-        // the answered lines, and each answer as it's shown, one per question
+        // one answered line and one displayed answer per question
         let mut lines: Vec<String> = vec![String::new(); count];
         let mut shown: Vec<String> = vec![String::new(); count];
         let mut step = 0;
-        // which question is being changed from the look over the answers, if one is
+        // which question, if any, is being changed from the review screen
         let mut changing: Option<usize> = None;
         loop {
             let asking = changing.unwrap_or(step);
             if asking < count {
-                // everything answered so far stays on screen above, except the one being asked
+                // keep everything answered so far on screen above, except the question being asked
                 ui.frame.above = railed(
                     (0..count)
                         .filter(|&i| i != asking && answers[i].is_some() && (changing.is_some() || i < asking))
@@ -337,13 +337,13 @@ impl<'a> Form<'a> {
                 }
                 continue;
             }
-            // all answered: look them over
+            // everything's answered: show the review
             ui.frame.above = railed(lines.iter().cloned(), true);
             let mut review = Select::new("All good?").option("yes, carry on").heading("change");
             for ((_, q), answer) in self.questions.iter().zip(&shown) {
                 review = review.option(q.question()).note(text::truncate(answer, 30));
             }
-            // room for every answer and the heading over them, so none scroll out of sight
+            // room for every answer plus the heading, so nothing scrolls out of view
             let review = review.rows(count + 2).back();
             match review.run(ui) {
                 Ok(0) => break,
@@ -518,13 +518,13 @@ mod tests {
     #[test]
     fn any_answer_can_be_changed_from_the_look_over() {
         let mut keys = vec![Key::Enter, Key::Enter, Key::Enter];
-        // on the look over: down to "Deploy to", change it, then carry on
+        // on the review: down to "Deploy to", change it, then continue
         keys.extend([Key::Down, Key::Down, Key::Enter, Key::Down, Key::Enter, Key::Enter]);
         let script = script(keys);
         let answers = form().ask().unwrap();
         assert_eq!(answers.choice("target"), 1);
         assert_eq!(answers.text("name"), "my-app");
-        // in the order they were asked, whichever was changed last
+        // answers come back in the order asked, regardless of which was changed last
         assert_eq!(
             script.answered(),
             [
@@ -586,7 +586,7 @@ mod tests {
                 .question("parts", MultiSelect::new("Parts").options(["a", "b", "c"]))
                 .question("tag", Dropdown::new("Tag").options(["v1", "v2"]))
         };
-        // tick a and c, go back from the tag, take the ticks as they are, then v2
+        // tick a and c, go back from the tag question, keep the ticks, then pick v2
         let keys = [
             Key::Char(' '),
             Key::Down,
@@ -597,7 +597,7 @@ mod tests {
             Key::Enter,
             Key::Down,
             Key::Enter,
-            // change the tag from the look over: it starts on v2, so Enter keeps it
+            // change the tag from the review: it starts on v2, so Enter keeps it
             Key::Down,
             Key::Down,
             Key::Enter,
@@ -617,7 +617,7 @@ mod tests {
         keys.extend([Key::Enter, Key::Esc]);
         let script = script(keys);
         let form = Form::new().question("token", Input::new("Token").password());
-        // Esc on the look over cancels, leaving the answers and the cancelled look over
+        // Esc on the review cancels, leaving the answers and the cancelled review on screen
         assert!(matches!(form.ask(), Err(Error::Cancelled)));
         assert_eq!(script.answered(), ["●  Token  •••••••", "✕  All good?  cancelled"]);
     }

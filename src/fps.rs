@@ -6,7 +6,7 @@ use std::time::Duration;
 /// Frames a second unless [`set_fps`] or `TINSEL_FPS` says otherwise.
 pub(crate) const DEFAULT_FPS: u32 = 60;
 
-// 0 = not decided yet
+// 0 = not set yet
 static FPS: AtomicU32 = AtomicU32::new(0);
 
 /// Set how many frames a second every animation draws: spinners, progress bars, [`Live`]

@@ -44,7 +44,7 @@ impl Flag {
             } else if let Some(short) = word.strip_prefix('-') {
                 flag.short = short.chars().next();
             } else {
-                // `<FILE>`, `[FILE]` or a bare `FILE`, as some help writes it
+                // `<FILE>`, `[FILE]`, or a bare `FILE` as some help texts write it
                 flag.value = Some(word.trim_matches(['<', '>', '[', ']', '.']).into());
             }
         }
@@ -225,7 +225,7 @@ impl Cli {
             usage = format!("{usage} {}", arg.spec);
         }
         help = help.usage(usage);
-        // with arguments of its own, a command is another way to call it
+        // if the program takes arguments too, add a second usage line for subcommands
         if !self.args.is_empty() && !self.commands.is_empty() {
             help = help.usage(format!("{path} <COMMAND>"));
         }
@@ -320,7 +320,7 @@ impl Cli {
         while let Some(word) = rest.next() {
             if only_args || word == "-" || !word.starts_with('-') {
                 if !only_args && positional.is_empty() && !self.commands.is_empty() {
-                    // a word that isn't a command is the program's own argument, if it takes one
+                    // a word that isn't a subcommand is a positional argument, if the program takes any
                     let command = self.commands.iter().find(|c| &c.name == word);
                     let Some(command) = command else {
                         if self.args.is_empty() {
@@ -883,7 +883,7 @@ mod tests {
         assert!(help.contains("-r, --region <NAME>"), "{help}");
         assert!(help.contains("-h, --help"), "{help}");
         assert!(help.contains("-V, --version"), "{help}");
-        // -h taken by the program itself leaves --help on its own
+        // if the program uses -h itself, only --help shows help
         let own = Cli::new("x", "y")
             .flag("-h, --host <HOST>", "where")
             .help()
@@ -1003,7 +1003,7 @@ mod tests {
         let args = cli.try_parse_from(["--addr", "here"]).unwrap();
         let err = args.try_value_as::<std::net::IpAddr>("addr").unwrap_err();
         crate::set_color_mode(crate::ColorMode::None);
-        // no hint for what isn't a number: the type's name wouldn't mean anything to someone
+        // no hint for a non-numeric type, since its Rust name wouldn't mean anything to a user
         let report = err.as_report().unwrap().lines().plain();
         assert!(
             report.contains("✕  --addr can't be “here”") && !report.contains('→'),

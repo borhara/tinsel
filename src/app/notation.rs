@@ -78,7 +78,7 @@ fn named(inside: &str) -> Option<Key> {
         _ => None,
     };
     match (key, single) {
-        // a character needs a modifier to be worth the brackets: `<a>` is just text
+        // a plain character doesn't need brackets, so `<a>` isn't treated as a key name
         (_, Some(c)) if !c.is_control() && !mods.is_empty() => with_mods(Key::Char(c), mods),
         (Some(key), _) => with_mods(key, mods),
         _ => None,
@@ -93,7 +93,7 @@ fn with_mods(key: Key, mods: Mods) -> Option<Key> {
     match key {
         Key::Char(c) if mods == Mods::CTRL && c.is_ascii_alphabetic() => Some(Key::Ctrl(c.to_ascii_lowercase())),
         Key::Char(c) if mods == Mods::ALT => Some(Key::Alt(c)),
-        // Alt-Shift-x is typed as Alt and X
+        // Alt-Shift-x arrives as Alt plus X
         Key::Char(c) if mods == Mods::ALT | Mods::SHIFT && c.is_alphabetic() => {
             Some(Key::Alt(c.to_uppercase().next().unwrap_or(c)))
         }

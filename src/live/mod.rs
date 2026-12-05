@@ -232,7 +232,7 @@ impl display::Shown for Mutex<Shared> {
             let mut s = lock(self);
             if s.paused == 0 {
                 paint_frame(&mut s, false);
-                // left in the scrollback: the next frame starts below the question
+                // leave it in the scrollback; the next frame starts below the question
                 s.drawn = 0;
             }
             s.paused += 1;
@@ -263,7 +263,7 @@ impl display::Shown for Mutex<Shared> {
 
     /// Running steps are marked failed and the last frame is drawn.
     fn abandon(&self) {
-        // the panicking thread might be the one holding the lock, so never wait forever
+        // the panicking thread might hold the lock, so don't wait forever
         let Some(mut s) = lock_patiently(self) else { return };
         let now = s.now();
         for step in s.steps.iter_mut().filter(|st| st.state == State::Active) {
@@ -392,8 +392,8 @@ impl Live {
     }
 
     fn start_drawing(&self) {
-        // the theme has to be settled before the focus watcher starts reading stdin, because
-        // finding it out can mean asking the terminal and reading its reply
+        // detect the theme before the focus watcher starts reading stdin, since detection can
+        // mean querying the terminal and reading the reply
         crate::style::theme();
         *lock(&self.holds_interrupt) = term::guard_interrupt();
         {
@@ -406,7 +406,7 @@ impl Live {
         *lock(&self.thread) = Some(thread::spawn(move || {
             let mut first = true;
             while !stop.load(Ordering::Relaxed) {
-                // held for a question: look again a frame on, so the answer is followed at once
+                // paused for a prompt: check again next frame so we resume right after the answer
                 if lock(&shared).paused > 0 {
                     thread::sleep(crate::fps::frame(lock(&shared).fps));
                     continue;
@@ -449,7 +449,7 @@ impl Live {
             s.focus = None;
             s.watch.take()
         };
-        // stopped here only if the display had started already
+        // only stop it if the display had already started
         if let Some(mut watch) = watch {
             watch.stop();
         }
@@ -604,7 +604,7 @@ impl Live {
         if std::mem::replace(&mut self.closed, true) {
             return;
         }
-        // a display finished before anything was added still shows its header and footer
+        // finishing before any steps were added still shows the header and footer
         self.start();
         match self.mode {
             Mode::Plain => {
@@ -631,7 +631,7 @@ impl Live {
         }
         self.stop.store(true, Ordering::Relaxed);
         let _ = lock(&self.thread).take().map(JoinHandle::join);
-        // the last frame is drawn settled, so a step that just finished shows ● rather than mid-twinkle
+        // draw the last frame settled, so a step that just finished shows ● instead of mid-twinkle
         draw(&self.shared, true);
         display::remove(Arc::as_ptr(&self.shared));
         let watch = lock(&self.shared).watch.take();
@@ -658,13 +658,13 @@ impl Drop for Live {
 
 /// Start listening for focus reports, unless the display has been told not to.
 fn watch_focus(shared: &Mutex<Shared>) {
-    // held while the watch starts, so a `no_focus` meanwhile waits and then stops it
+    // hold the lock while starting the watch, so a concurrent `no_focus` waits and then stops it
     let mut s = lock(shared);
     if !s.wants_focus {
         return;
     }
-    // a question took the terminal in the frame before: starting now would read its keys and
-    // save its raw mode as the one to go back to, so try again once it's answered
+    // a prompt has the terminal: starting now would steal its keys and save its raw mode as
+    // the mode to restore, so try again after it's answered
     if s.paused > 0 {
         s.refocus = true;
         return;
@@ -801,7 +801,7 @@ impl Step {
     /// }
     /// build.done();
     /// ```
-    // adding is what matters: the new step can be left unnamed, to show the plan
+    // the call adds the step, so ignoring the returned handle is fine (e.g. to show the plan)
     #[allow(clippy::return_self_not_must_use)]
     pub fn step(&self, label: impl Into<String>) -> Step {
         add_step(&self.shared, Some(self.idx), label.into())
@@ -1047,7 +1047,7 @@ impl Step {
         let now = s.now();
         let mode = s.mode;
         let step = &mut s.steps[self.idx];
-        // a skipped step never ran, and a cancelled one only took time if it was running
+        // a skipped step never ran; a cancelled one only took time if it was already running
         let ran = match state {
             State::Skipped => false,
             State::Cancelled => step.state == State::Active,

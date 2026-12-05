@@ -5767,7 +5767,7 @@ header, and a spinner.
 pub fn error(mut self, message: impl Into<String>) -> Self
 ```
 
-Show that the rows couldn't be had, instead of any rows.
+Show that the rows couldn't be loaded, instead of any rows.
 
 ```rust
 pub fn empty(mut self, message: impl Into<String>) -> Self
@@ -6251,7 +6251,7 @@ A right click.
 Release,
 ```
 
-A button let go.
+A button released.
 
 ```rust
 Drag,
@@ -10136,7 +10136,7 @@ answers and offers to change any of them before going on.
 
 Each question is given a name to find its answer by. Without a terminal the questions are
 answered as they would be on their own (lines read from stdin, or what's `selected`), and
-there's nothing to look over.
+there's no review.
 
 ```rust
 use tinsel::prompt::{Confirm, Form, Input, MultiSelect, Select};

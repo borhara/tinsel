@@ -363,7 +363,7 @@ impl Keyboard {
     pub(crate) fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let asked = Instant::now();
         let n = match read_some(buf) {
-            // a signal (the window resizing, say) cut the wait short
+            // a signal (like SIGWINCH) interrupted the read
             Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(0),
             read => read?,
         };
@@ -372,7 +372,7 @@ impl Keyboard {
     }
 
     fn saw(&mut self, n: usize, took: Duration) -> io::Result<()> {
-        // only Unix reads wait; on Windows nothing can come back at once, from mouse events
+        // only Unix reads block; on Windows a read can come back empty at once, after mouse events
         let instant = n == 0 && took < Duration::from_millis(20) && cfg!(unix);
         self.instant_nothings = if instant { self.instant_nothings + 1 } else { 0 };
         if self.instant_nothings >= 10 {
@@ -462,7 +462,7 @@ extern "C" fn on_resize(_: i32) {
     RESIZED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Windows has no signal for it, so the size is only ever looked at.
+/// Windows has no resize signal, so the size is only ever polled.
 #[cfg(not(unix))]
 pub(crate) fn watch_resize() -> Option<usize> {
     None
@@ -489,7 +489,7 @@ pub(crate) fn query_background() -> Option<(u8, u8, u8)> {
         return None;
     }
     let cbreak = Cbreak::enter().ok()?;
-    // asked on the stream tinsel draws on: with TINSEL_TARGET=stderr, stdout may be a pipe
+    // ask on the stream we draw on: with TINSEL_TARGET=stderr, stdout may be a pipe
     let mut out = crate::output::writer();
     let _ = out.write_all(b"\x1b]11;?\x1b\\");
     let _ = out.flush();
@@ -566,7 +566,7 @@ pub(crate) fn cell_pixels() -> Option<(u32, u32)> {
     if cols == 0 || rows == 0 {
         return None;
     }
-    // a terminal that gives fewer pixels than cells hasn't really said
+    // a terminal reporting fewer pixels than cells hasn't really told us
     let cell = (u32::from(x) / cols as u32, u32::from(y) / rows as u32);
     (cell.0 > 0 && cell.1 > 0).then_some(cell)
 }
@@ -1026,7 +1026,7 @@ pub fn set_ctrl_c(how: CtrlC) {
         CtrlC::ExitWith(line) => Box::into_raw(Box::new(format!("{line}\n").into_bytes())),
         CtrlC::Exit | CtrlC::Leave => std::ptr::null_mut(),
     };
-    // the old line is left alone: the handler may be reading it right now
+    // don't free the old line: the handler might be reading it right now
     CTRL_C_LINE.store(line, SeqCst);
 }
 
@@ -1168,7 +1168,7 @@ unsafe extern "C" {
     fn atexit(f: extern "C" fn()) -> i32;
 }
 
-// MARK: - Signal handlers, kept whole
+// MARK: - Signal handlers, saved and restored with their flags
 
 /// struct sigaction as the C library takes it, where its layout is known: handler, mask and
 /// flags, so a handler can be put back exactly as it was. Elsewhere only `signal` is used,
@@ -1247,8 +1247,8 @@ mod disposition {
     pub(super) unsafe fn take(sig: i32, handler: usize, keep: impl Fn(usize) -> bool) -> Option<SigAction> {
         // SAFETY: zeroed is a valid sigaction (SIG_DFL, nothing masked, no flags)
         let mut prev: SigAction = unsafe { std::mem::zeroed() };
-        // looked at before anything's set, so the program's own handler is never displaced,
-        // even for a moment
+        // check what's there before setting anything, so the program's own handler is never
+        // replaced, even briefly
         // SAFETY: sigaction writes one struct sigaction through the pointer
         if unsafe { sigaction(sig, std::ptr::null(), &mut prev) } != 0 || keep(prev.handler) {
             return None;
@@ -1420,7 +1420,7 @@ pub(crate) fn guard_termination(leave: &'static str) -> bool {
         LEAVING_LEN.store(leave.len(), SeqCst);
         LEAVING.store(leave.as_ptr().cast_mut(), SeqCst);
         *prev = [SIGHUP, SIGTERM].map(|sig| {
-            // ignored, or the program's own: either way, it stays
+            // leave it alone if it's ignored or the program has its own handler
             // SAFETY: on_terminate only calls async-signal-safe functions
             unsafe { take_signal(sig, on_terminate, |prev| prev != SIG_DFL) }
         });
@@ -1461,7 +1461,7 @@ extern "C" fn on_terminate(sig: i32) {
         if !leave.is_null() {
             write(1, leave.cast(), LEAVING_LEN.load(SeqCst));
         }
-        // the signal waits until this handler returns, then ends the program as it would have
+        // the raised signal is blocked until we return, then kills the process as it normally would
         signal(sig, SIG_DFL);
         raise(sig);
     }
@@ -1490,9 +1490,9 @@ extern "C" fn on_interrupt(_: i32) {
         if !line.is_null() {
             write(fd, (*line).as_ptr().cast(), (*line).len());
         }
-        // end by the signal itself, as Ctrl-C would have, so a shell running this in a loop
-        // sees it was interrupted and stops. It's held back while this handler runs, so it's
-        // let through at once; exiting with 130 is only for if that somehow didn't end it
+        // die by SIGINT itself, so a shell running us in a loop sees the interrupt and stops.
+        // It's blocked while this handler runs, so unblock it to deliver it now; the exit(130)
+        // is only a fallback in case that didn't end us
         signal(SIGINT, SIG_DFL);
         raise(SIGINT);
         let mut only_sigint: SigSet = [0; 1024 / usize::BITS as usize];
@@ -1607,7 +1607,7 @@ mod tests {
         assert_eq!(parse_osc_color("\x1b]11;rgb:ff/80/00\x07"), Some((255, 128, 0)));
         assert_eq!(parse_osc_color("garbage"), None);
         assert_eq!(parse_osc_color("\x1b]11;rgb:f/8/0\x07"), Some((255, 136, 0)));
-        // too many digits, or none, is no colour rather than a panic
+        // too many digits, or none, gives None instead of panicking
         assert_eq!(parse_osc_color("rgb:ffffffff/ffffffff/ffffffff"), None);
         assert_eq!(parse_osc_color("rgb:fffffff/0/0"), None);
         assert_eq!(parse_osc_color("rgb://"), None);
@@ -1726,7 +1726,7 @@ mod tests {
     fn a_terminal_that_answers_nothing_at_once_has_gone() {
         let mut keyboard = Keyboard::default();
         let (now, waited) = (Duration::ZERO, Duration::from_millis(100));
-        // quiet, then typing, then nothing at once a few times: all still there
+        // a timeout, then input, then several instant empty reads: the terminal is still there
         for (n, took) in [(0, waited), (3, now), (0, now), (0, now), (0, waited)] {
             assert!(keyboard.saw(n, took).is_ok());
         }
@@ -1758,15 +1758,15 @@ mod tests {
         let shared = Holders::new(Vec::new());
         shared.hold(|log| log.push("set up"));
         shared.hold(|log| log.push("set up again"));
-        // the first lets go before the second: nothing's undone yet
+        // the first releases before the second, so nothing is undone yet
         shared.let_go(|log| log.push("undone"));
         assert_eq!(*shared.lock(), (1, vec!["set up"]));
         shared.let_go(|log| log.push("undone"));
         assert_eq!(*shared.lock(), (0, vec!["set up", "undone"]));
-        // letting go of what isn't held does nothing
+        // releasing when nothing is held does nothing
         shared.let_go(|log| log.push("undone again"));
         assert_eq!(shared.lock().1.len(), 2);
-        // a set-up that fails leaves it unheld, to be tried again by the next
+        // a failed setup leaves it unheld, so the next caller tries again
         assert!(shared.try_hold(|_| Err(io::Error::other("no"))).is_err());
         assert_eq!(shared.lock().0, 0);
         shared.hold(|log| log.push("set up"));
@@ -1796,7 +1796,7 @@ mod tests {
         let ours = on_interrupt as extern "C" fn(i32) as usize;
         const SA_SIGINFO: i32 = if cfg!(target_vendor = "apple") { 0x40 } else { 4 };
 
-        // the program's own handler stays, flags and all, and comes through untouched
+        // the program's own handler is left in place with its flags
         // SAFETY: `own` does nothing
         unsafe { disposition::set(SIGINT, own, SA_SIGINFO) };
         let held = guard_interrupt();
@@ -1807,7 +1807,7 @@ mod tests {
         let now = disposition::now(SIGINT);
         assert_eq!((now.handler, now.flags & SA_SIGINFO), (own, SA_SIGINFO));
 
-        // two displays ending out of order: the handler stays until the last has finished
+        // two displays finishing out of order: the handler stays until the last one is done
         // SAFETY: back to the default
         unsafe { disposition::set(SIGINT, SIG_DFL, 0) };
         let (first, second) = (guard_interrupt(), guard_interrupt());
@@ -1817,7 +1817,7 @@ mod tests {
         restore_interrupt(second);
         assert_eq!(disposition::now(SIGINT).handler, SIG_DFL);
 
-        // the same for the terminal's settings: kept while anyone holds them
+        // same for the saved terminal settings: kept while anyone holds them
         remember_terminal();
         remember_terminal();
         HAVE_SAVED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1826,8 +1826,8 @@ mod tests {
         forget_terminal();
         assert!(!HAVE_SAVED.load(std::sync::atomic::Ordering::SeqCst));
 
-        // hangups and kills: guarded only where the program has no handler of its own, and
-        // the outermost holder's way out is the one written
+        // SIGHUP and SIGTERM: only guarded when the program has no handler of its own, and
+        // the outermost holder's leave sequence is the one written
         // SAFETY: `own` does nothing
         unsafe { disposition::set(SIGHUP, own, SA_SIGINFO) };
         let outer = guard_termination("outer");
@@ -1874,7 +1874,7 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(seen.contains("[checked]"), "{seen}");
-        // killed by SIGINT, which is what makes a shell stop a loop, rather than exiting 130
+        // killed by SIGINT (which makes a shell stop a loop), not exited with 130
         assert_eq!(out.status.signal(), Some(SIGINT), "{} {seen}", out.status);
         assert!(seen.contains("\x1b[?25h"), "{seen}");
     }
@@ -1887,13 +1887,13 @@ mod tests {
 
     #[test]
     fn the_terminal_is_put_back_as_it_was() {
-        // remembered first, so on a real terminal it's put back exactly as it is
+        // save first, so on a real terminal it's restored exactly as it was
         remember_terminal();
         HAVE_SAVED.store(true, std::sync::atomic::Ordering::SeqCst);
         let out = crate::output::capture(restore_saved_terminal);
         assert!(out.contains("\x1b[?25h"));
         assert!(!HAVE_SAVED.load(std::sync::atomic::Ordering::SeqCst));
-        // nothing saved now, so only the cursor and the rest come back
+        // nothing is saved now, so only the escape sequences (cursor etc.) are written
         assert!(crate::output::capture(restore_saved_terminal).contains("\x1b[?25h"));
         forget_terminal();
     }
@@ -1902,7 +1902,7 @@ mod tests {
     #[test]
     fn typed_keys_go_back_only_to_a_terminal() {
         use std::os::fd::AsRawFd;
-        // a file isn't a terminal, so there's nowhere to put them
+        // a file isn't a terminal, so there's no input queue to push to
         let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
         push_back_to(file.as_raw_fd(), b"x");
     }

@@ -31,7 +31,7 @@ use crate::style::palette::MUTED;
 pub struct Scroll {
     follows: bool,
     following: bool,
-    // the first line showing, and what the last drawing found, so the next move knows how
+    // the first visible line, plus layout from the last draw so the next move knows how
     // far it can go
     top: Cell<usize>,
     rows: Cell<usize>,
@@ -102,7 +102,7 @@ impl Scroll {
         let (top, rows) = (self.top.get(), self.rows.get());
         let last = self.total.get().saturating_sub(rows);
         let page = rows.saturating_sub(1).max(1);
-        // space pages down too, as in a pager
+        // space pages down too, like in a pager
         let event = match event {
             Event::Key(Key::Char(' ')) => &Event::Key(Key::PageDown),
             event => event,
@@ -112,7 +112,7 @@ impl Scroll {
         };
         let was_following = self.following;
         self.top.set(to);
-        // any way up stops following, even with nowhere to go, and down to the end starts it again
+        // any upward move stops following (even with nowhere to go); reaching the end resumes it
         self.following = self.follows && to == last && !up;
         to != top || was_following != self.following
     }
@@ -191,7 +191,7 @@ impl Widget for ScrollView<'_> {
             return;
         }
         let h = area.height;
-        // wrapped to leave room for a scrollbar only if one turns out to be needed
+        // only leave room for a scrollbar if one turns out to be needed
         let mut rows = self.rows(area.width);
         let overflow = rows.len() > h;
         if overflow && self.wrap {
@@ -288,7 +288,7 @@ mod tests {
         lines.extend(numbered(2).into_iter().map(|l| format!("new {l}")));
         assert!(drawn(ScrollView::new(&lines).scroll(&s), 6, 3).ends_with("new 2┃"));
 
-        // up stops it, even at the end; down to the end starts it again
+        // Up stops following, even at the end; moving down to the end resumes it
         assert!(s.handle(&key(Key::Up)) && !s.is_following());
         assert!(s.handle(&key(Key::Down)) && s.is_following());
         assert!(s.handle(&key(Key::Char('k'))) && !s.is_following());
@@ -300,7 +300,7 @@ mod tests {
         lines.push("newer".into());
         assert!(!drawn(ScrollView::new(&lines).scroll(&s), 6, 3).contains("newer"));
 
-        // a scroll made to stay put never follows
+        // a scroll created without follow never follows
         let mut still = Scroll::new();
         still.scroll_to_end();
         assert!(!still.is_following());

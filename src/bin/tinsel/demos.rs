@@ -21,7 +21,7 @@ pub fn lines(name: &str, width: usize, t: f64) -> Option<Vec<String>> {
     Some(lines)
 }
 
-// the README's deploy, over and over: Build, then Upload filling up, then the card
+// the README's deploy demo on a loop: Build, then Upload filling up, then the card
 fn deploy(t: f64) -> Vec<String> {
     const CYCLE: f64 = 7.0;
     let t = t % CYCLE;
@@ -82,7 +82,7 @@ fn table() -> Vec<String> {
 }
 
 fn charts(width: usize, t: f64) -> Vec<String> {
-    // a latency trace that drifts along as the page plays
+    // a latency trace that drifts as the page animates
     let values: Vec<f64> = (0..32)
         .map(|i| {
             let x = i as f64 * 0.45 + t * 1.5;
@@ -105,7 +105,7 @@ fn report() -> Vec<String> {
         .into_lines()
 }
 
-// the same height whatever moment it is, so the page below doesn't jump
+// keep the same height at every moment, so the page below doesn't jump
 fn pad(mut lines: Vec<String>, height: usize) -> Vec<String> {
     lines.resize(height.max(lines.len()), String::new());
     lines

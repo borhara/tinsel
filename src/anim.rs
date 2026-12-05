@@ -259,7 +259,7 @@ mod tests {
         assert!(10.0 - a > a - b && a - b > b - c, "quick, then slower: {a} {b} {c}");
         assert!(g.moving(2.9) && !g.moving(3.0));
         assert_eq!((g.from(), g.to()), (10.0, 0.0));
-        // no time at all is a jump
+        // zero duration means an instant jump
         let jump = Glide::new(0.0, 4.0, 1.0, 0.0);
         assert_eq!((jump.at(0.5), jump.at(1.0)), (0.0, 4.0));
     }
@@ -270,7 +270,7 @@ mod tests {
         g.step(0.0, 10.0, 1.0);
         let mid = g.step(10.0, 10.0, 1.1);
         assert!(mid > 0.0 && mid < 10.0);
-        // turned back halfway: it starts from where it shows, not from where it was going
+        // reversed halfway: it starts from where it currently is, not where it was heading
         let back = g.step(0.0, 10.0, 1.1);
         assert_eq!(g.glide().unwrap().from(), mid);
         assert!(back <= mid);

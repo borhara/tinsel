@@ -14,7 +14,7 @@ pub enum MouseKind {
     MiddleClick,
     /// A right click.
     RightClick,
-    /// A button let go.
+    /// A button released.
     Release,
     /// The mouse moved with a button held down.
     Drag,
@@ -96,7 +96,7 @@ impl Decoder {
     }
 
     /// The next event, as [`parse`] gives it: `None` while what's left could be the start of
-    /// something longer, `Some(None)` for bytes let go. `done` says nothing more is coming
+    /// something longer, `Some(None)` for bytes ignored. `done` says nothing more is coming
     /// for now.
     pub(crate) fn next(&mut self, done: bool) -> Option<Option<super::Event>> {
         let rest = &self.pending[self.used..];
@@ -123,7 +123,7 @@ impl Decoder {
             .windows(PASTE_END.len())
             .position(|w| w == PASTE_END)
         else {
-            // the end may be split between reads, so its first bytes are looked at again
+            // the end marker may be split across reads, so rescan its first bytes next time
             self.searched = self.pending.len().saturating_sub(PASTE_END.len() - 1).max(start);
             let stalled = done && self.heard.elapsed() >= self.paste_wait;
             if !stalled && self.pending.len() - start < MAX_PASTE {
@@ -203,7 +203,7 @@ fn alt(bytes: &[u8], done: bool) -> Option<(Option<super::Event>, usize)> {
         b if b < 0x20 => alone,
         _ => match parse(&bytes[1..], done)? {
             (Some(Event::Key(Key::Char(c))), n) => Some((Some(Event::Key(Key::Alt(c))), n + 1)),
-            // broken UTF-8 after an Esc: the Esc, then the rest let go as usual
+            // broken UTF-8 after an Esc: return the Esc, and handle the rest as usual
             _ => alone,
         },
     }
@@ -226,15 +226,15 @@ fn csi(bytes: &[u8], done: bool) -> Option<(Option<super::Event>, usize)> {
                     x.saturating_sub(32),
                     y.saturating_sub(32)
                 );
-                // in this encoding a release is button 3, so anything else is a press
+                // in this encoding button 3 means release, so anything else is a press
                 Some((mouse(&params, true), 6))
             }
             _ if done => Some((None, bytes.len())),
             _ => None,
         };
     }
-    // parameters, then intermediates, then the final byte; anything else means this wasn't a
-    // sequence after all
+    // parameter bytes, then intermediate bytes, then the final byte; anything else means
+    // this wasn't really a sequence
     let mut end = 2;
     while bytes.get(end).is_some_and(|b| (0x30..=0x3F).contains(b)) {
         end += 1;
@@ -244,11 +244,11 @@ fn csi(bytes: &[u8], done: bool) -> Option<(Option<super::Event>, usize)> {
     }
     match bytes.get(end) {
         Some(0x40..=0x7E) => {}
-        // a pause halfway through: give up on it as Esc, and read the rest as typed
+        // input paused mid-sequence: treat it as Esc and read the rest as typed text
         None if done => return Some((Some(Event::Key(Key::Esc)), 1)),
         None => return None,
-        // broken off by something that can't be in one (another Esc, say): an Esc, and the
-        // rest read again from the byte that broke it
+        // interrupted by a byte that can't be part of a sequence (like another Esc): return Esc
+        // and re-read from that byte
         Some(_) => return Some((Some(Event::Key(Key::Esc)), end)),
     }
     let params = std::str::from_utf8(&bytes[2..end]).unwrap_or("");
@@ -386,7 +386,7 @@ fn mouse(params: &str, pressed: bool) -> Option<super::Event> {
     let kind = match button & !(4 | 8 | 16) {
         64 => MouseKind::ScrollUp,
         65 => MouseKind::ScrollDown,
-        // moving with no button held, which only some modes report
+        // motion with no button held, which only some mouse modes report
         35 => return None,
         32..=34 => MouseKind::Drag,
         _ if !pressed => MouseKind::Release,
@@ -498,7 +498,7 @@ mod tests {
                     k(Key::Mod(Mods::ALT, NamedKey::Enter)),
                 ],
             ),
-            // Esc then Esc, or a control character, is Esc and then that
+            // Esc followed by Esc or a control character is two separate keys
             (b"\x1b\x1b", &[k(Key::Esc), k(Key::Esc)]),
             (b"\x1b\x03", &[k(Key::Esc), k(Key::Ctrl('c'))]),
         ];
@@ -564,7 +564,7 @@ mod tests {
                 k(Mods::CTRL | Mods::ALT, NamedKey::PageDown),
                 k(Mods::SHIFT, NamedKey::F(5)),
                 k(Mods::CTRL, NamedKey::F(1)),
-                // Meta is taken as Alt, and a modifier of 1 means none
+                // Meta counts as Alt, and a modifier value of 1 means none
                 k(Mods::ALT, NamedKey::Right),
                 Event::Key(Key::Down),
             ]
@@ -602,7 +602,7 @@ mod tests {
             keys(b"\x1b[99~\x1b[5;3X\x1bOZ\x1c\x80\xc3("),
             [Event::Key(Key::Char('('))]
         );
-        // unfinished sequences give up as Esc when nothing more is coming
+        // unfinished sequences become Esc when no more input is coming
         assert_eq!(parse(b"\x1bO", false), None);
         assert_eq!(parse(b"\x1bO", true), Some((Some(Event::Key(Key::Esc)), 1)));
         assert_eq!(parse(b"\x1b[12", true), Some((Some(Event::Key(Key::Esc)), 1)));
@@ -671,12 +671,12 @@ mod tests {
             keys(pasted),
             [Event::Paste("one\ntwo\nthree\x1b[A".into()), Event::Key(Key::Char('x'))]
         );
-        // half a paste is waited for, pause or not
+        // a partial paste is always waited for, even across a pause
         assert_eq!(parse(b"\x1b[I", true), Some((Some(Event::Focus(true)), 3)));
         assert_eq!(parse(b"\x1b[O", true), Some((Some(Event::Focus(false)), 3)));
         assert_eq!(parse(b"\x1b[200~half\n", true), None);
         assert_eq!(parse(b"\x1b[200~half\x1b[20", false), None);
-        // and an empty one is still a paste
+        // and an empty paste is still a paste
         assert_eq!(
             parse(b"\x1b[200~\x1b[201~", true),
             Some((Some(Event::Paste(String::new())), 12))
@@ -718,7 +718,7 @@ mod tests {
             Event::Key(Key::Esc),
         ];
         assert_eq!(decoded(&[all]), want);
-        // a byte at a time, the end of the paste split between reads included
+        // one byte at a time, including a paste end marker split across reads
         let bytes: Vec<&[u8]> = all.chunks(1).collect();
         assert_eq!(decoded(&bytes), want);
         assert_eq!(

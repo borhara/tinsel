@@ -31,7 +31,7 @@ use crate::text;
 pub struct GridState {
     row: usize,
     column: usize,
-    // what the last drawing found, so the next move knows where it can go
+    // layout from the last draw, so the next move knows where it can go
     top: Cell<usize>,
     last_column: Cell<usize>,
     keymap: Keymap,
@@ -289,7 +289,7 @@ impl<'a> Grid<'a> {
     /// header, and a spinner.
     #[must_use]
     pub fn loading(mut self, loading: bool) -> Self {
-        // `false` takes back an earlier `true`, but leaves an error shown
+        // `false` undoes an earlier `true`, but doesn't clear an error
         if loading {
             self.body = Body::Loading;
         } else if matches!(self.body, Body::Loading) {
@@ -298,7 +298,7 @@ impl<'a> Grid<'a> {
         self
     }
 
-    /// Show that the rows couldn't be had, instead of any rows.
+    /// Show that the rows couldn't be loaded, instead of any rows.
     #[must_use]
     pub fn error(mut self, message: impl Into<String>) -> Self {
         self.body = Body::Error(message.into());
@@ -332,7 +332,7 @@ impl<'a> Grid<'a> {
     /// The body's line `line` from the top, found without listing them all, so a long
     /// table costs only the lines that show.
     fn line_at(&self, line: usize) -> Option<Line<'_>> {
-        // heading k sits after the k headings and the rows before it
+        // heading k comes after the k earlier headings plus the rows before it
         for (k, (row, text)) in self.headings.iter().enumerate() {
             let at = row + k;
             if line == at {
@@ -353,7 +353,7 @@ impl<'a> Grid<'a> {
 
     /// Which line the heading over row `row` is on, if it has one.
     fn heading_of(&self, row: usize) -> Option<usize> {
-        // heading k sits after the k headings and the rows before it
+        // heading k comes after the k earlier headings plus the rows before it
         let k = self.headings.iter().rposition(|h| h.0 <= row)?;
         Some(self.headings[k].0 + k)
     }
@@ -517,7 +517,7 @@ fn row_line<'a>(cells: &[Cow<'a, str>], pen: Pen, dots: bool, aligns: &[Align], 
 /// How wide `cell` shows, without copying it when there's no styling to strip.
 fn width(cell: &str) -> usize {
     if cell.is_ascii() && !cell.contains('\x1b') {
-        // plain ascii: one column a character, but for nul as the text module counts it
+        // plain ASCII is one column per character, except NUL, matching text::width
         cell.bytes().filter(|&b| b != 0).count()
     } else {
         text::width(cell)
@@ -550,7 +550,7 @@ impl Widget for Grid<'_> {
         if area.is_empty() {
             return;
         }
-        // every row is measured, but cheaply; only the rows that show are laid out
+        // every row is measured (cheaply), but only visible rows are laid out
         let headers = self.headers();
         let mut widths = self.widths(&headers);
         let fill = self.spare(area, &widths);
@@ -584,7 +584,7 @@ impl Grid<'_> {
             area.height,
         );
 
-        // sideways: a whole column at a time, until everything from there on fits
+        // horizontal scroll moves a whole column at a time, until the rest fits
         let inner = widths.iter().sum::<usize>() + 3 * widths.len().saturating_sub(1);
         let starts: Vec<usize> = widths
             .iter()
@@ -622,7 +622,7 @@ impl Grid<'_> {
             c.last_column.set(last_column);
         }
 
-        // only the rows that show are laid out, so a long table costs no more than a short one
+        // only visible rows are laid out, so a long table costs no more than a short one
         let showing: Vec<Line> = (top..total.min(top + body.height))
             .filter_map(|l| self.line_at(l))
             .collect();
@@ -643,7 +643,7 @@ impl Grid<'_> {
         for row in 0..2 {
             frame.print_spans_from(content, row, &line(row), skip);
         }
-        // where there's more to either side, an arrow at that end of the rule says so
+        // if there's more off to either side, put an arrow at that end of the rule
         if area.height > 1 && content.width > 0 {
             if skip > 0 {
                 frame.print(Rect::new(area.x + 1, area.y + 1, 1, 1), 0, &paint(ROSE, "‹"));
@@ -669,7 +669,7 @@ impl Grid<'_> {
                     let i = match item {
                         Line::Row(i) => i,
                         Line::Heading(heading) => {
-                            // headings stay put when the columns scroll sideways
+                            // headings don't move when the columns scroll horizontally
                             let fitted = if text::width(heading) > content.width {
                                 text::truncate(&text::strip_ansi(heading), content.width)
                             } else {
@@ -687,7 +687,7 @@ impl Grid<'_> {
                     } else if self.striped && i % 2 == 1 {
                         frame.tint(strip, STRIPE);
                     }
-                    // the table's lines are the header, its rule, then the shown rows in order
+                    // the table's lines are the header, its rule, then the visible rows in order
                     let at = shown.iter().position(|&r| r == i).unwrap_or(usize::MAX);
                     let l = line(at.saturating_add(2));
                     frame.print_spans_from(Rect { y, ..content }, 0, &l, skip);
@@ -712,7 +712,7 @@ fn skeleton(frame: &mut Frame, body: Rect, content: Rect, widths: &[usize], skip
             let mut line = String::new();
             let mut col: usize = 0;
             for (c, w) in widths.iter().enumerate() {
-                // each bar a little shorter or longer, so they read as text to come
+                // vary each placeholder bar's length so they look like text that's loading
                 let seed = crate::widgets::noise((row * 31 + c) as u32, 7);
                 let len = ((*w as f32) * (0.45 + 0.55 * seed)).round().max(1.0) as usize;
                 for x in 0..*w {
@@ -765,7 +765,7 @@ mod tests {
 
     #[test]
     fn only_the_rows_showing_are_laid_out_and_they_line_up_as_if_all_were() {
-        // numbers all the way down but for the last row, so the column is lined up left
+        // numbers in every row but the last, so the column is left-aligned
         let mut grid = Grid::new(["id", "name"]);
         let mut table = Table::new(["id", "name"]);
         for i in 0..1000 {
@@ -819,12 +819,12 @@ mod tests {
                 .max_width(0, 6)
                 .fill(0)
         };
-        // room to spare: the name column grows, so nothing's cut and the rule spans the area
+        // spare room: the name column grows, nothing is cut, and the rule spans the area
         assert_eq!(
             drawn(24, 3, grid()),
             "  name                 n\n  ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n  a-long-name          1"
         );
-        // no room: as without fill
+        // no spare room: same as without fill
         assert_eq!(drawn(12, 3, grid()), "  name     n\n  ┈┈┈┈┈┈┈┈┈┈\n  a-lon…   1");
     }
 
@@ -859,7 +859,7 @@ mod tests {
         cursor.select(3);
         let shown = drawn(12, 10, grouped(&cursor));
         assert_eq!(shown, "  name\n  ┈┈┈┈\n  a\n  r0\n  r1\n  r2\n  b\n› r3\n  r4\n  r5");
-        // moving steps from the last row of one group to the first of the next
+        // moving down goes from the last row of one group to the first of the next
         cursor.select(2);
         assert!(cursor.handle(6, &Event::Key(super::super::Key::Down)));
         assert_eq!(cursor.row(), 3);
@@ -880,12 +880,12 @@ mod tests {
             (body.join(" "), cursor.top.get())
         };
         assert_eq!(at(0), ("a › r0 r1".into(), 0));
-        // down into the next group: its heading comes along
+        // moving into the next group brings its heading into view
         assert_eq!(at(3), ("r2 b › r3".into(), 3));
         assert_eq!(at(5), ("r3 r4 › r5".into(), 5));
-        // back up to a group's first row: its heading shows again
+        // moving back up to a group's first row shows its heading again
         assert_eq!(at(3), ("b › r3 r4".into(), 4));
-        // too far from its heading to show both: just the row
+        // too far from its heading to show both, so only the row shows
         assert_eq!(at(2), ("› r2 b r3".into(), 3));
         assert_eq!(at(1), ("a r0 › r1".into(), 0));
     }
@@ -920,7 +920,7 @@ mod tests {
             drawn(24, 4, grid),
             "  name                 n\n  ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n  group\n  a-long-name          1"
         );
-        // the heading counts towards overflowing, so the scrollbar's column is kept free
+        // the heading counts toward overflow, so the scrollbar column stays free
         let grid = Grid::new(["name", "n"]).heading("group").row(["abc", "1"]).fill(0);
         assert_eq!(drawn(12, 3, grid), "  name    n\n  ┈┈┈┈┈┈┈┈┈\n  group    ┃");
 

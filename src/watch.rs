@@ -166,8 +166,8 @@ impl Watch {
         let Some(thread) = self.thread.take() else { return };
         self.stop.store(true, Ordering::Relaxed);
         let _ = thread.join();
-        // another watch may still be listening: focus reports and cbreak stay until the last
-        // one stops, and only then is the terminal put back as it was before the first
+        // another watch may still be listening: focus reports and cbreak stay on until the last
+        // one stops, and only then is the terminal restored to how it was before the first
         REPORTING.let_go(|()| output::write("\x1b[?1004l"));
         self.cbreak = None;
         term::forget_terminal();
@@ -187,7 +187,7 @@ fn listen(stdin: &mut impl Read, focus: &Focus, stop: &AtomicBool) {
     let mut pending: Vec<u8> = Vec::new();
     while !stop.load(Ordering::Relaxed) {
         let mut buf = [0u8; 64];
-        // returns after at most 0.1s with nothing, so `stop` is checked often
+        // returns empty after at most 0.1s, so `stop` gets checked often
         let n = stdin.read(&mut buf).unwrap_or(0);
         for &b in &buf[..n] {
             pending.push(b);
@@ -200,7 +200,7 @@ fn listen(stdin: &mut impl Read, focus: &Focus, stop: &AtomicBool) {
                     focus.focus_changed(false, Instant::now());
                     pending.clear();
                 }
-                // still possibly the start of a focus report: wait for more
+                // could still be the start of a focus report: wait for more
                 b"\x1b" | b"\x1b[" => {}
                 other => {
                     focus.keep_typed(other);
@@ -267,7 +267,7 @@ mod tests {
         let t0 = Instant::now();
         focus.focus_changed(false, t0);
         assert!(focus.away());
-        // a second report of leaving doesn't move when they left
+        // a second focus-out report doesn't change when they left
         focus.focus_changed(false, t0 + Duration::from_secs(1));
         focus.focus_changed(true, t0 + Duration::from_secs(2));
         assert_eq!(
@@ -288,7 +288,7 @@ mod tests {
             None,
             "the welcome is over"
         );
-        // coming back without having left
+        // focus-in without a preceding focus-out
         focus.focus_changed(true, back);
     }
 }

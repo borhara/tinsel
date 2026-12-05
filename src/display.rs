@@ -61,7 +61,7 @@ impl Mode {
 /// A display drawing in place right now: a [`Live`](crate::Live) step list, a
 /// [`Region`](crate::Region), or a spinner or [`Progress`](crate::Progress) line.
 pub(crate) trait Shown: Send + Sync {
-    /// Stop drawing, leaving the screen below the display free, and let go of stdin, until
+    /// Stop drawing, leaving the screen below the display free, and release stdin, until
     /// [`resume`](Shown::resume). Pauses nest: each one is undone by one resume.
     fn pause(&self);
     fn resume(&self);
@@ -173,7 +173,7 @@ fn above<S: AsRef<str>>(lines: &[S], stderr: bool, patient: bool) -> bool {
 
 /// Stop every display mid-draw, for a panic. Returns whether there were any.
 pub(crate) fn abandon_all() -> bool {
-    // the panicking thread might be holding the list, so never wait forever
+    // the panicking thread might hold the list's lock, so don't wait forever
     let Some(mut all) = lock_patiently(&SHOWN) else {
         return false;
     };
@@ -257,7 +257,7 @@ mod tests {
                 region.finish();
             })
         });
-        // printed by the region's frame, which clears the rest of each line it writes
+        // printed by the region's frame, which clears to end of line after each row
         assert!(out.contains("m-message\x1b[K\n"), "{out:?}");
         assert!(out.contains("m-block\x1b[K\n"), "{out:?}");
     }

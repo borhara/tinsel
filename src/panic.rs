@@ -35,13 +35,13 @@ pub fn install_panic_hook() {
         return;
     }
     let previous = std::panic::take_hook();
-    // taking the hook puts Rust's own back, so taking it again shows what that looks like
+    // take_hook restores the default, so taking it again gives us Rust's default hook
     let default = std::panic::take_hook();
     let previous = (!std::ptr::eq(&*previous, &*default)).then_some(previous);
     std::panic::set_hook(Box::new(move |info| {
         hook(info);
-        // a hook the program set before (crash reporting, say) still hears about it; Rust's
-        // own would only say it all again
+        // a hook the program installed earlier (crash reporting, say) still gets called; Rust's
+        // default would just repeat our message
         if let Some(previous) = &previous {
             previous(info);
         }
@@ -66,10 +66,10 @@ fn abandon_live() -> bool {
 fn hook(info: &PanicHookInfo<'_>) {
     let thread = std::thread::current();
     let fatal = ends_the_program(thread.name());
-    // displays are only stopped for a panic that ends the program; any other one is reported
-    // above them, and they carry on
+    // only a panic that ends the program stops the displays; any other is printed above
+    // them and they keep going
     let interrupted = fatal && (abandon_live() | crate::region::abandon_all());
-    // with panic = "abort", no destructors run, so nothing else will put the terminal back
+    // with panic = "abort" no destructors run, so nothing else will restore the terminal
     cfg!(panic = "abort").then(crate::term::restore_saved_terminal);
 
     let message = info
@@ -109,8 +109,8 @@ fn hook(info: &PanicHookInfo<'_>) {
     }
     let mut lines = report.lines().into_lines();
     lines.extend(backtrace);
-    // a display still drawing (this panic didn't stop it) takes the report above it; one that
-    // can't be had in a moment is left alone, since this thread might be the one holding it
+    // if a display is still drawing (this panic didn't stop it), print the report above it.
+    // Give up if its lock isn't free quickly, since this thread might be the one holding it
     if !fatal && crate::display::print_above_patiently(&lines, true) {
         return;
     }

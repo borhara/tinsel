@@ -93,7 +93,7 @@ pub(super) fn edit(question: &str, initial: &str, command: &str) -> Result<Strin
     let program = command.split_whitespace().next().unwrap_or("vi");
     let file = Scratch::new(initial)?;
 
-    // the editor has the whole terminal: nothing draws over it or reads its keys meanwhile
+    // the editor gets the whole terminal: pause anything that draws or reads keys
     let _paused = crate::display::pause_all();
     let mut frame = Frame::default();
     frame.draw(&[format!(
@@ -113,7 +113,7 @@ pub(super) fn edit(question: &str, initial: &str, command: &str) -> Result<Strin
     };
     match status {
         Ok(s) if s.success() => {}
-        // the shell's way of saying it found no such command, or couldn't run it
+        // the shell's exit codes for "command not found" and "couldn't execute"
         Ok(s) if cfg!(unix) && matches!(s.code(), Some(126 | 127)) => {
             couldnt_open(&mut frame);
             return Err(Error::Io(io::Error::new(

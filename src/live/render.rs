@@ -9,8 +9,8 @@ pub(super) fn draw(shared: &Mutex<Shared>, settled: bool) {
 /// Redraw the display over its last frame: the header the first time, then anything logged
 /// since, then the steps.
 pub(super) fn paint_frame(s: &mut Shared, settled: bool) {
-    // a display finishing while a question is open still draws its last frame: that one is
-    // never redrawn, so skipping it would lose it
+    // still draw the final frame while a prompt is open: nothing redraws it later, so
+    // skipping it would lose it
     if s.abandoned || (s.paused > 0 && !settled) {
         return;
     }
@@ -28,14 +28,14 @@ pub(super) fn paint_frame(s: &mut Shared, settled: bool) {
         buf += line;
         buf += "\x1b[K\n";
     }
-    // no wrapping while drawing steps: an over-long line is cut at the edge rather than
-    // taking up two rows and throwing off the next redraw
+    // turn off autowrap so an over-long line is cut at the edge instead of taking two rows
+    // and throwing off the next redraw
     buf += "\x1b[?7l";
     let lines = render(s, s.now(), content_width(), settled);
     let rest = &lines[s.committed.min(lines.len())..];
-    // the cursor can only move back up as far as the top of the screen, so a display taller
-    // than the terminal leaves its first rows in scrollback and redraws only what fits. The
-    // last frame is drawn in full, since nothing is redrawn after it.
+    // the cursor can't move above the top of the screen, so a display taller than the
+    // terminal leaves its first rows in scrollback and redraws only what fits. The last
+    // frame is drawn in full, since nothing redraws it.
     let room = term::height().saturating_sub(1).max(1);
     let (commit, tail) = if !settled && rest.len() > room {
         rest.split_at(rest.len() - room)
@@ -85,7 +85,7 @@ pub(super) fn render(s: &Shared, now: Instant, width: usize, settled: bool) -> V
         walk(s, idx, &frame, &mut lines);
     }
     lines.extend(s.footer.iter().cloned());
-    // one entry a row, since that's how the next frame counts its way back up
+    // one entry per row, since the next frame counts rows to move back up
     if lines.iter().any(|l| l.contains('\n')) {
         lines = lines.iter().flat_map(|l| l.split('\n')).map(str::to_string).collect();
     }
@@ -114,8 +114,8 @@ pub(super) fn troubled(s: &Shared, idx: usize) -> bool {
 }
 
 pub(super) fn step_lines(st: &StepData, f: &Frame, out: &mut Vec<String>) {
-    // marks sit centred in the spinner's column, so labels stay put when a step finishes;
-    // sub-steps start where their parent's label does
+    // centre marks in the spinner's column so labels don't shift when a step finishes;
+    // sub-steps line up with their parent's label
     let gutter = f.spinner.width();
     let nest = st.depth * (gutter + 2);
     let indent = " ".repeat(2 + nest + gutter + 2);
@@ -142,7 +142,8 @@ pub(super) fn step_lines(st: &StepData, f: &Frame, out: &mut Vec<String>) {
             Line::new().push(label_color, &label),
         )
     };
-    // a note's first line says what happened; any more (a failed command's last output) are quieter
+    // a note's first line says what happened; any further lines (say, a failed command's
+    // output) are dimmer
     let note = |color: Rgb, out: &mut Vec<String>| {
         for (i, line) in st.note.lines().enumerate() {
             out.push(format!("{indent}{}", paint(if i == 0 { color } else { MUTED }, line)));
@@ -226,7 +227,7 @@ pub(super) fn step_lines(st: &StepData, f: &Frame, out: &mut Vec<String>) {
             note(MUTED, out);
         }
         State::Waiting => {
-            // a slow breath, so it reads as patient rather than busy
+            // pulse slowly, so it looks like waiting rather than working
             let glow = if f.settled {
                 AMBER
             } else {

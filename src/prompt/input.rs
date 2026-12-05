@@ -345,7 +345,7 @@ impl<'a> Input<'a> {
 
     /// The answer without a terminal: a line read from stdin.
     pub(super) fn unasked(&self) -> Result<String> {
-        // a secret piped in could have come from anywhere, and would sit in shell history
+        // refuse piped secrets: they could come from anywhere, and tend to end up in shell history
         if self.secret {
             return Err(Error::NotATerminal);
         }
@@ -365,7 +365,7 @@ impl<'a> Input<'a> {
         }
         let mut trouble: Option<String> = None;
         let dots = |n: usize| "•".repeat(n);
-        // Tab cycles through what was offered for the text as it was before the first Tab
+        // Tab cycles through the completions for the text as it was before the first Tab
         let mut cycle: Option<(String, usize)> = None;
         loop {
             let offered: Vec<String> = match (&self.complete, &cycle) {
@@ -387,7 +387,7 @@ impl<'a> Input<'a> {
             let caret = paint(ROSE, "▏");
             let shown = if edit.is_empty() {
                 let hint = match (&self.default, &self.placeholder) {
-                    // a password's default as dots, as many whatever its length
+                    // show a password's default as a fixed number of dots, so its length doesn't leak
                     (Some(_), _) if self.secret => dots(6),
                     (Some(d), _) => d.clone(),
                     (None, p) => p.clone().unwrap_or_default(),
@@ -435,7 +435,7 @@ impl<'a> Input<'a> {
             }
             ui.draw(&lines);
             let key = match ui.key()? {
-                // → answers from the end of the line, once there's no suggestion left to take
+                // → at the end of the line submits, once there's no suggestion left to accept
                 Key::Right if edit.at == edit.text.len() && ghost.is_empty() => Key::Enter,
                 key => key,
             };
@@ -463,11 +463,11 @@ impl<'a> Input<'a> {
                         None => (edit.text.clone(), 0),
                     };
                     edit.set(&offered[next.1]);
-                    // with a single match there's nothing to cycle through: take it and carry on
+                    // with a single match there's nothing to cycle: accept it and keep going
                     cycle = (offered.len() > 1).then_some(next);
                     trouble = None;
                 }
-                // → at the end of the line takes the dim suggestion, as in a shell
+                // → at the end of the line accepts the dim suggestion, like fish
                 Key::Right if !ghost.is_empty() => {
                     edit.set(&offered[pick]);
                     trouble = None;
@@ -493,7 +493,7 @@ pub(super) fn complete_path(typed: &str) -> Vec<String> {
 /// [`complete_path`], with `~` standing for `home`.
 pub(super) fn complete_path_in(typed: &str, home: &str) -> Vec<String> {
     let separators = ['/', std::path::MAIN_SEPARATOR];
-    // only `~` on its own or before a separator is home; `~bob` is someone else's
+    // only `~` alone or followed by a separator means our home; `~bob` is someone else's
     let home_rest = typed
         .strip_prefix('~')
         .filter(|rest| !home.is_empty() && (rest.is_empty() || rest.starts_with(separators)));
@@ -504,7 +504,7 @@ pub(super) fn complete_path_in(typed: &str, home: &str) -> Vec<String> {
         Some(rest) => format!("{home}{rest}"),
         None => typed.to_string(),
     };
-    // the folder and the name being typed, split in what was typed and in what it stands for
+    // split both the typed text and its expansion into folder and partial name
     let split = |s: &str| s.rfind(separators).map_or(0, |i| i + 1);
     let (dir, prefix) = expanded.split_at(split(&expanded));
     let typed_dir = &typed[..split(typed)];

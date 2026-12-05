@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(drawn(&text, 5, 4), "abcde\nfgh\nij \n");
         typed(&mut text, &[Key::Up, Key::End]);
         assert_eq!(text.layout(4).1, (2, 0), "past a full row, the cursor starts the next");
-        // three rows, two showing: the view follows the cursor, and stays put when it can
+        // three rows, two visible: the view follows the cursor but scrolls only when it has to
         assert_eq!(drawn(&text, 5, 2), "abcde\nfgh ");
         typed(&mut text, &[Key::Down]);
         assert_eq!(drawn(&text, 5, 2), "fgh\nij ");

@@ -325,7 +325,7 @@ impl Spinner {
                 const SPEED: [f64; 3] = [4.6, 6.1, 3.9];
                 (0..3).fold(Line::new(), |line, i| {
                     let b = ((turn(t, SPEED[i]) + PHASE[i]).sin() + 1.0) / 2.0;
-                    // squared so each star rests dim and only briefly flares
+                    // squared so each star is mostly dim and only briefly flares
                     let b = b * b;
                     line.push(sample(&[rest, ROSE, SHINE], b), STARS[((b * 4.0) as usize).min(3)])
                 })
@@ -466,8 +466,8 @@ fn shiny_bar(fraction: f32, width: usize, t: Option<f64>) -> Line {
     (0..width).fold(Line::new(), |line, i| {
         let base = sample(RAMP, i as f32 / width.saturating_sub(1).max(1) as f32);
         let c = glint.map_or(base, |g| mix(base, SHINE, (-(i as f32 - g).powi(2) / 3.0).exp() * 0.75));
-        // a part-filled cell is a whole line part way from the track's colour, as a half
-        // line would leave a gap before the track
+        // a partly filled cell is drawn as a full line in a colour partway to the track's,
+        // since a half-length line would leave a gap before the track
         let full = (cells - i as f32).clamp(0.0, 1.0);
         line.push(mix(TRACK, c, full), "━")
     })
@@ -526,7 +526,7 @@ fn wave(fraction: f32, width: usize, t: Option<f64>) -> Line {
     (0..width).fold(Line::new(), |line, i| {
         let x = i as f32;
         let mut h = wave_height(i);
-        // how much of this column has been played, so the edge moves smoothly between cells
+        // how much of this column has played, so the edge moves smoothly between cells
         let played = (head - x).clamp(0.0, 1.0);
         if let Some(t) = t.filter(|_| played > 0.0 && head < width as f32) {
             // the last few played columns dance, fading with distance from the head
@@ -740,8 +740,8 @@ impl Card {
 
         let mut out = Block::new();
         out.push(edge(border, inner, ('╭', '╮'), self.title.as_ref(), true));
-        // a row wider than the box wraps inside it rather than pushing the right border out,
-        // keeping the same two columns clear on the right as on the left
+        // a row wider than the box wraps inside it instead of pushing the right border out,
+        // keeping two columns of padding on each side
         for row in rows.into_iter().flat_map(|row| row.wrap(inner.saturating_sub(4))) {
             let pad = inner.saturating_sub(2 + row.width());
             out.push(format!("{side}  {row}{}{side}", " ".repeat(pad)));
@@ -935,11 +935,11 @@ mod tests {
         crate::set_color_mode(crate::ColorMode::None);
         let snug = Card::success("lint passed").aside("in 4s");
         let top = |card: &Card| card.lines().plain().lines().nth(1).map(crate::text::width);
-        // "● lint passed in 4s" and two spaces either side, inside the border
+        // "● lint passed in 4s" plus two spaces of padding each side, inside the border
         assert_eq!(top(&snug), Some(2 + 25));
         let wide = snug.clone().fill();
         assert_eq!(top(&wide), Some(2 + crate::term::content_width() - 2));
-        // and in an app, a card given neither a width nor fit still fills its area
+        // in an app, a card with neither a width nor fit still fills its area
         assert_eq!(snug.fixed_width(), None);
         assert_eq!(wide.fixed_width(), None);
     }

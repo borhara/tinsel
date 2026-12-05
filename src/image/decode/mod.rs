@@ -8,7 +8,7 @@ mod jpeg;
 
 use super::Format;
 
-// past the biggest cameras, and a sign of a broken or hostile file
+// beyond any real camera, so a sign of a corrupt or malicious file
 const MOST_PIXELS: usize = 80_000_000;
 
 /// A picture as rows of red, green, blue and alpha bytes, top to bottom.
@@ -25,8 +25,8 @@ impl std::fmt::Debug for Pixels {
     }
 }
 
-/// The pixels of a picture in `format`, turned as EXIF's `orientation` says, or why they
-/// can't be had.
+/// The pixels of a picture in `format`, rotated as EXIF's `orientation` says, or why
+/// decoding failed.
 pub(crate) fn decode(bytes: &[u8], format: Format, orientation: u8) -> Result<Pixels, String> {
     let pixels = match format {
         Format::Jpeg => jpeg::decode(bytes)?,
@@ -121,7 +121,7 @@ impl Pixels {
 mod tests {
     use super::*;
 
-    // small pictures written by macOS's ImageIO, beside ImageIO's own reading of each as RGBA
+    // small images written by macOS ImageIO, alongside ImageIO's own RGBA decode of each
     const FIXTURES: &[(&str, &[u8], &[u8], Format)] = &[
         (
             "baseline",
@@ -171,8 +171,8 @@ mod tests {
             if format == Format::Gif {
                 assert_eq!(p.rgba, want, "{name}: a GIF's colours are exact");
             } else {
-                // decoders round and blend half-size colour a little differently, which only
-                // shows much where colour jumps between neighbouring pixels
+                // decoders round and upsample chroma slightly differently, which only shows where
+                // colour changes sharply between neighbouring pixels
                 assert!(
                     mean <= 2.0 && far < 0.02,
                     "{name}: mean {mean:.2}, {:.1}% far off",
@@ -188,7 +188,7 @@ mod tests {
             for len in 0..file.len() {
                 let _ = decode(&file[..len], format, 1);
             }
-            // bytes changed here and there through the file
+            // corrupt bytes scattered through the file
             for at in (0..file.len()).step_by(7) {
                 for flip in [0x01u8, 0x80, 0xff] {
                     let mut bad = file.to_vec();

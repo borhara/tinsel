@@ -25,7 +25,7 @@ pub(super) fn decode(b: &[u8]) -> Result<Pixels, String> {
             0x21 => {
                 let label = r.byte()?;
                 let data = r.blocks()?;
-                // a graphic control extension says which colour is see-through
+                // a graphic control extension says which colour index is transparent
                 if label == 0xf9 && data.len() >= 4 && data[0] & 1 != 0 {
                     transparent = Some(data[3]);
                 }
@@ -90,7 +90,7 @@ impl<'a> Reader<'a> {
         Ok(usize::from(u16::from_le_bytes([b[0], b[1]])))
     }
 
-    // sub-blocks, each its length then that many bytes, up to an empty one
+    // data sub-blocks: a length byte then that many bytes, ending with an empty one
     fn blocks(&mut self) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         loop {
@@ -103,7 +103,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-// which row of the picture each row of data is: in order, or in interlaced passes
+// the image row for each row of data: sequential, or in interlaced passes
 fn rows(h: usize, interlaced: bool) -> Vec<usize> {
     if !interlaced {
         return (0..h).collect();
@@ -123,7 +123,7 @@ fn lzw(data: &[u8], min: u8, len: usize) -> Result<Vec<u8>, String> {
     const NONE: u16 = u16::MAX;
     let clear = 1u16 << min;
     let end = clear + 1;
-    // each code as the code before its last byte, and that byte
+    // the LZW table: each code is a prefix code plus one final byte
     let mut prefix = vec![NONE; 4096];
     let mut suffix: Vec<u8> = (0..4096u32).map(|c| c as u8).collect();
     let mut size = u32::from(min) + 1;
@@ -157,7 +157,7 @@ fn lzw(data: &[u8], min: u8, len: usize) -> Result<Vec<u8>, String> {
             spell(code, &prefix, &suffix, &mut stack);
             stack.last().copied().unwrap_or(0)
         } else if code == next && prev != NONE {
-            // the code being made: the string before, and its own first byte
+            // the new code: the previous string plus its own first byte
             spell(prev, &prefix, &suffix, &mut stack);
             let first = stack.last().copied().unwrap_or(0);
             stack.insert(0, first);
@@ -180,7 +180,7 @@ fn lzw(data: &[u8], min: u8, len: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-// the bytes of `code`'s string into `stack`, first one last
+// push the bytes of `code`'s string onto `stack`, in reverse order
 fn spell(code: u16, prefix: &[u16], suffix: &[u8], stack: &mut Vec<u8>) {
     stack.clear();
     let mut c = code;
@@ -204,7 +204,7 @@ mod tests {
         let codes = [4u32, 0, 1, 2, 2, 1, 0, 5];
         let (mut acc, mut bits, mut data) = (0u32, 0u32, Vec::new());
         for (i, c) in codes.iter().enumerate() {
-            // codes grow to 4 bits once the table reaches 8, after the third picture code
+            // codes grow to 4 bits once the table reaches 8 entries, after the third pixel code
             let size = if i >= 4 { 4 } else { 3 };
             acc |= c << bits;
             bits += size;
@@ -249,12 +249,12 @@ mod tests {
 
     #[test]
     fn a_gif_saying_it_is_huge_is_an_error_not_an_abort() {
-        // 65535x65535 in forty bytes, which would want gigabytes
+        // 65535x65535 in forty bytes, which would need gigabytes
         let mut b = b"GIF89a\xff\xff\xff\xff\x80\x00\x00".to_vec();
         b.extend([0; 6]);
         b.extend(b"\x2c\x00\x00\x00\x00\xff\xff\xff\xff\x00\x02\x00\x3b");
         assert!(decode(&b).unwrap_err().contains("too big"));
-        // a small screen with a huge picture on it, too
+        // and a small logical screen with a huge image inside it
         b[6..10].copy_from_slice(&[1, 0, 1, 0]);
         assert!(decode(&b).unwrap_err().contains("too big"));
     }

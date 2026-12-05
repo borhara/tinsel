@@ -171,14 +171,14 @@ pub fn capture(f: impl FnOnce()) -> String {
 
 /// [`capture`], for any closure.
 fn capture_while(f: &mut dyn FnMut()) -> String {
-    // a capture inside a capture on the same thread already holds the lock: it takes over
-    // the buffer for a while, and hands the outer one back afterwards
+    // a nested capture on the same thread already holds the lock, so it borrows the buffer
+    // and gives the outer one back afterwards
     let nested = CAPTURING_HERE.get();
     let _one = (!nested).then(|| CAPTURING.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     CAPTURING_HERE.set(true);
     let outer = captured().replace(String::new());
     CAPTURE_ON.store(true, Ordering::SeqCst);
-    // tinsel's own tests ignore TINSEL_OUTPUT and TINSEL_TARGET unless a test chooses
+    // tinsel's own tests ignore TINSEL_OUTPUT and TINSEL_TARGET unless a test sets them
     #[cfg(test)]
     let before = (SCOPED_OUTPUT.get(), SCOPED_TARGET.get());
     #[cfg(test)]
@@ -328,7 +328,7 @@ pub(crate) fn is_terminal() -> bool {
 }
 
 /// The file descriptor tinsel draws on.
-// asked only where the terminal is measured and set up, so not on wasm, say
+// only needed where we measure and configure the terminal (so not on wasm)
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) fn fd() -> i32 {
     match target() {
@@ -529,7 +529,7 @@ mod tests {
         // and the other way round
         assert!(on_terminal(Target::Stdout, yes, no));
         assert!(!on_terminal(Target::Stderr, yes, no));
-        // the other stream is never asked about
+        // the other stream is never checked
         let asked = std::cell::Cell::new(0);
         let ask = || {
             asked.set(asked.get() + 1);

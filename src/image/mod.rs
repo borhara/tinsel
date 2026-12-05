@@ -31,36 +31,36 @@ mod decode;
 /// into pixels first.
 #[derive(Clone)]
 pub struct Image {
-    // shared with the thread that decodes it, for a big one
+    // shared with the decoding thread, for big images
     bytes: Arc<[u8]>,
     format: Format,
-    // as it's meant to be seen, turned as its EXIF orientation says
+    // as displayed, after applying the EXIF orientation
     width: u32,
     height: u32,
-    // EXIF's 1 to 8: as it is, or which way it's turned or mirrored
+    // EXIF orientation, 1 to 8: as stored, or how it's rotated or mirrored
     #[cfg_attr(not(feature = "decode"), allow(dead_code))]
     orientation: u8,
-    // the same for every frame it's put in, so the terminal is sent it once
+    // stable across frames, so the image is only sent to the terminal once
     id: u32,
-    // decoded the first time kitty needs it, and kept; a big one on a thread of its own
+    // decoded the first time kitty needs it, then cached; big images decode on a thread
     #[cfg(feature = "decode")]
     pixels: Arc<OnceLock<Result<decode::Pixels, String>>>,
     #[cfg(feature = "decode")]
     decoding: Arc<AtomicBool>,
-    // the pixels as last sent to kitty, shrunk to a screen of this size, so sending it again
-    // after the screen's been left costs nothing
+    // the payload last sent to kitty and the screen size it was shrunk for, so re-sending
+    // after leaving the screen is free
     #[cfg(feature = "decode")]
     fitted: Arc<Mutex<Option<Fitted>>>,
 }
 
-// base64 for kitty, and the keys saying what it is
+// the base64 data for kitty, and the control keys describing it
 type Payload = (String, String);
 
-// a payload, and the screen it was shrunk to
+// a payload, and the screen size it was shrunk for
 #[cfg(feature = "decode")]
 type Fitted = ((u32, u32), Payload);
 
-// one image, however many times it's cloned
+// clones are the same image
 impl PartialEq for Image {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
@@ -107,12 +107,12 @@ impl Format {
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 
-// files this big are decoded on a thread of their own: a few milliseconds is fine to wait
-// for in a frame, but a big photo takes longer
+// files at least this big decode on a background thread: a few milliseconds is fine to
+// block a frame for, but a big photo takes longer
 #[cfg(feature = "decode")]
 const DECODE_HERE: usize = 1 << 20;
 
-// held by a test to keep a big picture's decode from finishing while it looks
+// a test holds this to stop a big image's decode from finishing while it checks
 #[cfg(all(test, feature = "decode"))]
 pub(crate) static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -138,7 +138,7 @@ impl Image {
         if width == 0 || height == 0 {
             return Err(format!("a {} with no pixels", format.name()));
         }
-        // turned a quarter, it's as wide as it was tall
+        // rotated 90°, width and height swap
         let (width, height) = if orientation >= 5 {
             (height, width)
         } else {
@@ -160,7 +160,7 @@ impl Image {
         })
     }
 
-    /// Its pixels, decoded once and kept, or why they can't be had; waits for a decode
+    /// Its pixels, decoded once and kept, or why decoding failed; waits for a decode
     /// already going on another thread.
     #[cfg(feature = "decode")]
     pub(crate) fn pixels(&self) -> Result<&decode::Pixels, &str> {
@@ -184,7 +184,7 @@ impl Image {
             std::thread::spawn(move || {
                 #[cfg(test)]
                 let _held = HOLD.lock();
-                // shrunk here too, for the screen as it is, so the run loop needn't
+                // also shrink it for the current screen here, so the run loop doesn't have to
                 if image.pixels().is_ok() {
                     let cell = crate::term::cell_pixels().unwrap_or((8, 16));
                     let screen = (
@@ -256,12 +256,12 @@ fn sniff(b: &[u8]) -> Option<(Format, u32, u32, u8)> {
         return Some((Format::Gif, le16(6)?, le16(8)?, 1));
     }
     if b.starts_with(b"\xff\xd8") {
-        // segments one after another, until the frame header that holds the size, with the
-        // orientation in the EXIF segment before it, if there is one
+        // walk the segments up to the frame header, which has the size; the EXIF orientation,
+        // if any, is in a segment before it
         let mut segments = Segments { b, at: 2 };
         let mut orientation = 1;
         loop {
-            // the size is enough, from a file cut short after it
+            // the size is all we need, even if the file is truncated after it
             let (marker, seg) = segments.next()?;
             let seg = seg.unwrap_or_else(|part| part);
             let frame = matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc);
@@ -279,7 +279,7 @@ fn sniff(b: &[u8]) -> Option<(Format, u32, u32, u8)> {
     None
 }
 
-// a segment's bytes, or as an error the part there is of one cut short
+// a segment's bytes, or Err with whatever's left of a truncated one
 type Segment<'a> = Result<&'a [u8], &'a [u8]>;
 
 /// A JPEG's segments one after another, from `at`, which the decoder moves past a scan's
@@ -402,8 +402,8 @@ impl Support {
     /// ```
     pub fn check(self, image: &Image) -> Result<Protocol, String> {
         let protocol = self.check_format(image.format)?;
-        // kitty needs the pixels, so a picture that won't decode can't be shown; a big one is
-        // only known not to once it's been tried, so it's fine until then
+        // kitty needs decoded pixels, so an image that won't decode can't be shown. A big one
+        // is only known to fail once we've tried, so assume it's fine until then
         #[cfg(feature = "decode")]
         if protocol == Protocol::Kitty && image.format != Format::Png {
             image.start_decoding();
@@ -462,7 +462,7 @@ fn support_in(var: impl Fn(&str) -> Option<String>) -> Support {
         Some("none") => return Support::No,
         _ => {}
     }
-    // tmux and screen hold on to the escapes unless set up to pass them on
+    // tmux and screen swallow these escapes unless configured to pass them through
     if var("TMUX").is_some() || var("TERM").is_some_and(|t| t.starts_with("screen") || t.starts_with("tmux")) {
         return Support::No;
     }
@@ -506,9 +506,9 @@ pub(crate) struct Shown {
     left: u32,
 }
 
-// whether a picture has been sent since the screen was last left, so leaving clears them
+// whether any image was sent since we last left the screen, so leaving knows to clear them
 static ANY_SENT: AtomicBool = AtomicBool::new(false);
-// how many times the screen's been left with pictures on it, after which kitty has none
+// how many times we've left the screen with images on it (kitty drops them each time)
 static LEFT: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(feature = "app")]
@@ -554,12 +554,12 @@ impl Shown {
         if protocol == Protocol::Kitty {
             let kept = |id: u32| wanted.iter().any(|(_, i)| i.id == id);
             for (_, id) in self.placed.iter().filter(|(_, id)| kept(*id)) {
-                // lowercase: the placement goes, and kitty keeps the image to place again
+                // lowercase d=i: delete the placement but keep the image data for reuse
                 let _ = write!(out, "\x1b_Ga=d,d=i,i={id},q=2\x1b\\");
             }
             for id in self.sent.iter().filter(|id| !kept(**id)) {
-                // uppercase: the image goes too, as nothing shows it, rather than fill kitty's
-                // storage till it drops ones tinsel thinks it still has
+                // uppercase d=I: delete the image data too, since nothing shows it, instead of filling
+                // kitty's storage until it evicts images we think it still has
                 let _ = write!(out, "\x1b_Ga=d,d=I,i={id},q=2\x1b\\");
             }
             self.sent.retain(|id| kept(*id));
@@ -615,7 +615,7 @@ fn kitty_send(out: &mut String, image: &Image, screen: (u32, u32)) {
     }
 }
 
-// the base64 to send kitty, and the keys saying what it is
+// the base64 data to send kitty, and the control keys describing it
 fn kitty_data(image: &Image, screen: (u32, u32)) -> Payload {
     #[cfg(feature = "decode")]
     if image.format != Format::Png {
@@ -675,12 +675,12 @@ mod tests {
         jpeg.extend(b"\xff\xc0\x00\x11\x08\x01\xe0\x02\x80");
         jpeg.extend([0; 10]);
         assert_eq!(sniff(&jpeg), Some((Format::Jpeg, 640, 480, 1)));
-        // a restart marker standing alone before the frame header, as the decoder allows
+        // a stray restart marker before the frame header, which the decoder tolerates
         let mut stray = jpeg[..8].to_vec();
         stray.extend(b"\xff\xd3");
         stray.extend(&jpeg[8..]);
         assert_eq!(sniff(&stray), Some((Format::Jpeg, 640, 480, 1)));
-        // and millions of them, without running out of stack
+        // and millions of them, without a stack overflow
         let mut many = b"\xff\xd8".to_vec();
         many.extend(b"\xff\xd0".repeat(1 << 21));
         assert_eq!(sniff(&many), None);
@@ -751,7 +751,7 @@ mod tests {
     fn kitty_takes_png_and_iterm_takes_them_all() {
         let kitty = Support::Yes(Protocol::Kitty);
         assert!(kitty.check_format(Format::Png).is_ok());
-        // without the decoder kitty can't be sent a JPEG, and with it, it can
+        // kitty can only show a JPEG when the decode feature is on
         if cfg!(feature = "decode") {
             assert!(kitty.check_format(Format::Jpeg).is_ok());
         } else {
@@ -766,11 +766,11 @@ mod tests {
     #[test]
     fn pictures_fit_without_stretching_or_growing() {
         let area = Rect::new(10, 5, 40, 20);
-        // 800x400 pixels in cells 10x20: 80x20 cells wanted, so halved to fit 40 wide
+        // 800x400 pixels with 10x20 cells needs 80x20 cells, so it's halved to fit 40 wide
         assert_eq!(fit((800, 400), (10, 20), area), Rect::new(10, 10, 40, 10));
         // a tall one fits the height
         assert_eq!(fit((100, 1000), (10, 20), area), Rect::new(28, 5, 4, 20));
-        // a small one stays its size, in the middle
+        // a small one keeps its size, centred
         assert_eq!(fit((100, 40), (10, 20), area), Rect::new(25, 14, 10, 2));
     }
 
@@ -811,7 +811,7 @@ mod tests {
     #[cfg(feature = "decode")]
     #[test]
     fn a_big_picture_decodes_on_another_thread_and_waits_till_then() {
-        // the test JPEG with a megabyte of comment segments before its picture
+        // the test JPEG with a megabyte of comment segments in front of the image data
         let small = include_bytes!("decode/testdata/baseline.jpg");
         let mut big = small[..2].to_vec();
         for _ in 0..17 {
@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(Support::Yes(Protocol::Kitty).check(&image), Ok(Protocol::Kitty));
         assert!(image.pending(), "still decoding");
         drop(held);
-        // the thread finishes, and the picture is the one a small file gives
+        // the thread finishes, with the same pixels as the small file
         assert_eq!(image.pixels().map(|p| (p.width, p.height)), Ok((37, 23)));
         assert!(!image.pending());
         let small = Image::new(small.to_vec()).unwrap();

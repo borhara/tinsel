@@ -324,15 +324,15 @@ fn run_app_in(app: &mut dyn App, inline: Option<usize>) -> io::Result<()> {
             term::width(),
             inline.map_or(term::height(), |rows| rows.min(term::height())),
         );
-        // told its size first, as it would be on a terminal; one frame is printed whatever
-        // it says, since that's all there is
+        // send the size first, like a real terminal would. We print one frame no matter what
+        // the app returns, since there's nothing else to do
         app.event(&Event::Resize { width, height });
         snapshot(app, width, height).print();
         return Ok(());
     }
-    // before anything is touched, so the app already running keeps the terminal as it is
+    // claim first, so a second app fails before it touches the terminal the first one owns
     let _only = Only::claim()?;
-    // decide these before stdin is in raw mode: finding out may mean asking the terminal
+    // work these out before raw mode, since detecting them can mean querying the terminal
     crate::style::theme();
     crate::style::color_mode();
 
@@ -346,8 +346,7 @@ fn run_app_in(app: &mut dyn App, inline: Option<usize>) -> io::Result<()> {
         let resizes = tx.clone();
         let mut read = |buf: &mut [u8]| {
             let n = keyboard.read(buf);
-            // reads give up every 0.1s, so a resize is passed on that soon, however slow
-            // the app ticks
+            // reads time out every 0.1s, so resizes get through quickly even if the app ticks slowly
             if term::resized() {
                 let (width, height) = screen_size();
                 let _ = resizes.send(Ok(Event::Resize { width, height }));
@@ -357,8 +356,8 @@ fn run_app_in(app: &mut dyn App, inline: Option<usize>) -> io::Result<()> {
         listen(&mut read, &tx, &control);
         control.idle.store(true, Ordering::SeqCst);
     }));
-    // caught so the session, and with it the panic hook, is put back while not panicking,
-    // then the panic carries on to the caller
+    // catch the panic so the session (and the panic hook) is restored outside the panic,
+    // then resume it for the caller
     let driven = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         drive(app, &rx, &mut io::stdout(), &mut screen_size)
     }));
@@ -454,13 +453,13 @@ fn drive(
 ) -> io::Result<()> {
     let start = Instant::now();
     let _clock = Clock::start(start);
-    // left from an app before that quit straight after it
+    // clear any error left over from a previous app that quit right after setting it
     LOST.with(|l| l.borrow_mut().take());
     let now = || start.elapsed().as_secs_f64();
     let mut ambient = schedule::Ambient::default();
     let mut size = screen();
     let _size = Measured::start(size);
-    // told before the first frame, so an app can lay itself out before it's drawn
+    // send the size before the first frame so the app can lay itself out
     if app.event(&Event::Resize {
         width: size.0,
         height: size.1,
@@ -469,20 +468,20 @@ fn drive(
         return Ok(());
     }
     let mut shown: Option<Frame> = None;
-    // the frame before last, whose cells the next frame reuses
+    // the frame before last; we reuse its buffer for the next one
     let mut spare: Option<Frame> = None;
     let mut titled: Option<String> = None;
     let mut cursor: Option<TerminalCursor> = None;
     let mut cursor_color: Option<crate::style::Rgb> = None;
     let mut window_color: Option<crate::style::Rgb> = None;
-    // whether the window's colour has been sent again once things settled after starting
+    // whether we've re-sent the window colour since startup settled down
     let mut settled = false;
     let mut moving = false;
     let mut pictures = Pictures::default();
     loop {
         let mut redrawn = false;
-        // some terminals (iTerm among them) can keep their old margin colour through the
-        // first busy moments, so it's sent again once nothing moves
+        // some terminals (iTerm, for one) ignore the margin colour while things are busy at
+        // startup, so send it again once everything is still
         if !settled && !moving && now() >= SETTLE {
             settled = true;
             window_color = None;
@@ -519,7 +518,7 @@ fn drive(
                 return Ok(());
             }
         }
-        // the terminal couldn't be taken back after a suspend, so the app can't go on
+        // we couldn't get the terminal back after a suspend, so the app has to stop
         if let Some(lost) = LOST.with(|l| l.borrow_mut().take()) {
             return Err(lost);
         }
@@ -545,7 +544,7 @@ fn drive(
         moving = frame.wants().motion;
         spare = shown.replace(frame);
 
-        // a redraw asked for while drawing comes straight away, but isn't time passing
+        // a redraw requested during view() happens right away, but doesn't count as a tick
         let again = redraw_asked(false);
         let settling = (!settled && !moving).then_some(SETTLE);
         let wake = [due, settling].into_iter().flatten().reduce(f64::min);
@@ -561,13 +560,13 @@ fn drive(
         let first = match received {
             Ok(event) => Some(event),
             Err(false) => None,
-            // the reader stopped: stdin is gone, so nothing more can be typed
+            // the reader stopped because stdin closed
             Err(true) => return Ok(()),
         };
         for event in first.into_iter().chain(rx.try_iter()) {
-            // nothing more can be typed, so the app can't be told to quit: it ends here
+            // with no more input the user can't quit, so stop here
             let event = event?;
-            // only a nudge: the size is looked at, and the app told, before the next frame
+            // just a wake-up: we measure the size and tell the app before the next frame
             if matches!(event, Event::Resize { .. }) {
                 continue;
             }
@@ -576,7 +575,7 @@ fn drive(
             }
             if let Event::Focus(on) = event {
                 ambient.focus(on, now());
-                // the window's colour too may have been lost while away
+                // the window colour may have been reset while we were unfocused
                 if on {
                     window_color = None;
                 }
@@ -586,7 +585,7 @@ fn drive(
                 return Ok(());
             }
         }
-        // the frame asked for is due: time passed, as far as the app is concerned
+        // the requested frame is due, so the app gets a tick
         if !again && due.is_some_and(|due| now() >= due) && app.event(&Event::Tick) == Flow::Quit {
             return Ok(());
         }
@@ -652,7 +651,7 @@ impl Waker {
     /// Send the app an [`Event::Wake`]. Wakes that come quicker than the app handles them
     /// arrive as one; a wake before the app starts arrives as it starts.
     pub fn wake(&self) {
-        // under the lock, so an app starting meanwhile either sees this wake or is sent it
+        // hold the lock so an app starting right now either sees the flag or gets the message
         let wake = WAKE.lock().unwrap_or_else(PoisonError::into_inner);
         if WOKEN.swap(true, Ordering::SeqCst) {
             return;
@@ -753,11 +752,11 @@ pub fn redraw() {
         return;
     }
     let wake = WAKE.lock().unwrap_or_else(PoisonError::into_inner);
-    // nobody to tell, and nothing for a later app to redraw
+    // no app is running, and a later one draws from scratch anyway
     let Some(tx) = wake.as_ref() else { return };
     REDRAW_ELSEWHERE.store(true, Ordering::SeqCst);
-    // a resize is only a nudge to the loop, which looks at the size itself, so this wakes
-    // it to draw without telling the app anything
+    // the loop treats a resize as a wake-up and measures the size itself, so this makes it
+    // redraw without sending the app an event
     let _ = tx.send(Ok(Event::Resize { width: 0, height: 0 }));
 }
 
@@ -990,12 +989,12 @@ impl Session {
     fn enter(mouse: bool, inline: Option<usize>) -> io::Result<Session> {
         term::enable_escapes();
         term::remember_terminal();
-        // let go of the saved settings if raw mode can't be had, or the count never gets back to zero
+        // release the saved settings if raw mode fails, or the hold count never returns to zero
         let raw = term::RawMode::enter().inspect_err(|_| term::forget_terminal())?;
         let owner = std::thread::current().id();
         let hook = Hook::install(move |info| on_panic(info, owner));
         ON_SCREEN.store(true, Ordering::SeqCst);
-        // made before writing anything, so a failed write still puts everything back
+        // create the session before writing, so its Drop restores things even if a write fails
         let session = Session {
             control: Arc::default(),
             reader: None,
@@ -1029,15 +1028,14 @@ fn enter_screen(mouse: bool) -> io::Result<()> {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // the reader has to finish while reads still time out, on every way out of `run`:
-        // once the terminal is back in line mode, a read waits for Enter and would take the
-        // first key of whatever reads stdin next
+        // stop the reader while reads still time out. Back in line mode a read blocks until
+        // Enter, and would swallow the first key meant for whatever reads stdin next
         self.control.stop.store(true, Ordering::SeqCst);
         let _ = self.reader.take().map(std::thread::JoinHandle::join);
         term::unwatch_resize(self.resize.take());
         leave_screen();
         INLINE.store(0, Ordering::SeqCst);
-        // out of line mode, unless a suspended closure panicked and it's already there
+        // leave raw mode, unless a panic inside suspend() already did
         RUNNING.with(|r| r.borrow_mut().take());
         print_kept();
         term::unguard_termination(std::mem::take(&mut self.holds_termination));
@@ -1082,15 +1080,14 @@ fn hook_address(hook: &PanicHook) -> usize {
 impl Drop for Hook {
     fn drop(&mut self) {
         self.active.store(false, Ordering::SeqCst);
-        // hooks can't be changed while panicking; `run` drops its session after catching a
-        // panic, so this only happens if the session is dropped some other way, and then the
-        // hook stays, doing nothing but hand on
+        // the hook can't be changed mid-panic. `run` catches panics before dropping the
+        // session, so we only get here some other way; the hook then stays and just forwards
         if std::thread::panicking() {
             return;
         }
         let current = std::panic::take_hook();
         if hook_address(&current) != self.ours {
-            // someone set their own since, which stays
+            // someone else installed a hook after ours; keep theirs
             std::panic::set_hook(current);
             return;
         }
@@ -1106,21 +1103,20 @@ impl Drop for Hook {
 /// What the app's panic hook does first, on the app's thread `owner` or any other. Gives
 /// whether to hand on to the hook before, which prints the message.
 fn on_panic(info: &std::panic::PanicHookInfo<'_>, owner: std::thread::ThreadId) -> bool {
-    // give the screen back before the message, which would otherwise be drawn on the
-    // alternate screen and vanish with it. Only a panic on the app's thread ends the app (or
-    // any panic, with panic = "abort")
+    // leave the alternate screen first, or the message would vanish with it. Only a panic
+    // on the app's thread ends the app (or any panic, with panic = "abort")
     if std::thread::current().id() == owner || cfg!(panic = "abort") {
         leave_screen();
-        // unwinding drops the session, which puts the terminal back once the reader has
-        // stopped; with panic = "abort" nothing else will
+        // normally unwinding drops the session, which restores the terminal; with
+        // panic = "abort" nothing unwinds, so do it here
         if cfg!(panic = "abort") {
             term::restore_saved_terminal();
             print_kept();
         }
         return true;
     }
-    // a worker thread panicking leaves the app running, so its message would be written
-    // over the app, and stay there: it's kept for later instead
+    // a panic on a worker thread doesn't stop the app, so printing it now would scribble
+    // over the screen. Keep it and print it after the app exits
     !(ON_SCREEN.load(Ordering::SeqCst) && keep(info))
 }
 
@@ -1142,7 +1138,7 @@ fn keep(info: &std::panic::PanicHookInfo<'_>) -> bool {
     if backtrace.status() == std::backtrace::BacktraceStatus::Captured {
         text += &format!("stack backtrace:\n{backtrace}\n");
     }
-    // nothing panics while this is held, so it's never held by the thread panicking now
+    // nothing can panic while holding this lock, so the panicking thread never holds it
     KEPT.lock().unwrap_or_else(PoisonError::into_inner).push(text);
     true
 }
@@ -1223,7 +1219,7 @@ pub fn suspend<T>(f: impl FnOnce() -> T) -> io::Result<T> {
     let mut f = Some(f);
     let mut out = None;
     suspended(&mut || out = f.take().map(|f| f()))?;
-    // `suspended` has run it by the time it returns Ok
+    // suspended() has always called it by the time it returns Ok
     out.ok_or(io::ErrorKind::Other.into())
 }
 
@@ -1233,8 +1229,8 @@ fn suspended(f: &mut dyn FnMut()) -> io::Result<()> {
         f();
         return Ok(());
     };
-    // the reader has to be out of its read before line mode is back, or it takes the first
-    // thing typed; reads give up every 0.1s, so this is quick
+    // the reader must be out of read() before line mode comes back, or it'll take the first
+    // thing typed. Reads time out every 0.1s, so this doesn't take long
     control.pause.store(true, Ordering::SeqCst);
     let deadline = Instant::now() + Duration::from_secs(1);
     while !control.idle.load(Ordering::SeqCst) && Instant::now() < deadline {
@@ -1255,8 +1251,8 @@ fn suspended(f: &mut dyn FnMut()) -> io::Result<()> {
         enter_screen(mouse)
     });
     if let Err(e) = back {
-        // the reader stays paused, and the loop ends with this before drawing again, so the
-        // app doesn't run on half put back whatever it does with the error
+        // keep the reader paused; the loop returns this error before the next frame, so the
+        // app never runs on a half-restored terminal
         lose(io::Error::new(e.kind(), e.to_string()));
         return Err(e);
     }
@@ -1277,15 +1273,15 @@ fn listen(read: &mut dyn FnMut(&mut [u8]) -> io::Result<usize>, tx: &mpsc::Sende
     let mut decoder = input::Decoder::new();
     let mut buf = [0u8; 4096];
     while !control.stop.load(Ordering::SeqCst) {
-        // busy first, then a look for a pause: a pause asked for before the look is seen,
-        // and one asked for after it waits for this read, which `suspend` sees as busy
+        // mark busy before checking for a pause, so suspend() either sees the request now or
+        // waits for this read to finish
         control.idle.store(false, Ordering::SeqCst);
         if control.pause.load(Ordering::SeqCst) {
             control.idle.store(true, Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(10));
             continue;
         }
-        // reads give up after 0.1s, so `stop` is checked often and a pause can end a sequence
+        // reads time out after 0.1s, so we check `stop` often and a pause can cut a sequence short
         let n = match read(&mut buf) {
             Ok(n) => n,
             Err(e) => {
@@ -1352,7 +1348,7 @@ pub(crate) mod tests {
         for e in rx_events {
             tx.send(Ok(e.clone())).unwrap();
         }
-        // kept open, so the loop waits on ticks rather than seeing the events stop
+        // leak the sender so the channel never closes and the loop keeps ticking
         std::mem::forget(tx);
         rx
     }
@@ -1367,7 +1363,7 @@ pub(crate) mod tests {
         ]);
         let mut out = Vec::new();
         drive(&mut app, &rx, &mut out, &mut || (20, 2)).unwrap();
-        // the app sees Ctrl-C, which quits even so, and nothing after it is handled
+        // the app gets Ctrl-C, which then quits anyway, and nothing after it is handled
         assert_eq!(
             app.seen,
             [
@@ -1384,7 +1380,7 @@ pub(crate) mod tests {
     #[test]
     fn pictures_are_sent_once_placed_and_taken_away() {
         use crate::image::{Image, Protocol, Support, with_support};
-        // a picture for two frames, then none
+        // shows an image for two frames, then nothing
         struct Pictured(usize, Image);
         impl App for Pictured {
             fn view(&self, frame: &mut Frame) {
@@ -1501,7 +1497,7 @@ pub(crate) mod tests {
             app.seen
         );
 
-        // and a resize the app quits on ends it there
+        // an app that quits on a resize stops right there
         let mut app = Recorder {
             quit_on: Some(Event::Resize { width: 9, height: 9 }),
             ..Recorder::default()
@@ -1517,8 +1513,8 @@ pub(crate) mod tests {
             ]
         );
 
-        // a resize the reader passes on is seen at once, however slowly the app ticks, and
-        // only once, at the size the screen says
+        // a resize from the reader arrives straight away, however slowly the app ticks, and
+        // only once, with the measured size
         let mut app = Recorder {
             quit_on: Some(Event::Resize { width: 9, height: 9 }),
             slow: true,
@@ -1614,8 +1610,8 @@ pub(crate) mod tests {
         let mut out = Vec::new();
         drive(&mut Typing(0), &rx, &mut out, &mut || (10, 1)).unwrap();
         let out = String::from_utf8(out).unwrap();
-        // shown in its shape, moved without the shape again, then hidden, each frame sending
-        // only the letter it added
+        // shown with its shape, then moved (shape not re-sent), then hidden; each frame only
+        // sends the letter it added
         assert!(out.contains("\x1b[H\x1b[2 q\x1b[?25h"), "{out:?}");
         assert!(out.contains("\x1b[1;2H\x1b[6 q\x1b[?25h"), "{out:?}");
         assert!(out.contains("\x1b[1;3H\x1b[?25h"), "{out:?}");
@@ -1682,10 +1678,10 @@ pub(crate) mod tests {
         drop(tx);
         let mut app = Recorder::default();
         drive(&mut app, &rx, &mut Vec::new(), &mut || (10, 1)).unwrap();
-        // told its size before the first frame, and nothing after
+        // gets its size before the first frame, and nothing else
         assert_eq!(app.seen, [Event::Resize { width: 10, height: 1 }]);
 
-        // or when the reader says the terminal has gone, even with wakes still possible
+        // it also stops when the reader reports the terminal is gone, even with a waker around
         let (tx, rx) = mpsc::channel();
         tx.send(Ok(Event::Key(Key::Char('x')))).unwrap();
         tx.send(Err(io::ErrorKind::UnexpectedEof.into())).unwrap();
@@ -1728,7 +1724,7 @@ pub(crate) mod tests {
         let (tx, rx) = mpsc::channel();
         let waker = Waker::new();
         WOKEN.store(false, Ordering::SeqCst);
-        // woken before the app starts: delivered as it starts
+        // a wake sent before the app starts is delivered when it does
         waker.wake();
         let waking = Waking::listen(tx);
         let other = waker.clone();
@@ -1740,7 +1736,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(events(&rx), [Event::Wake]);
 
-        // once handled, the next wake is sent again
+        // after one is handled, the next wake gets through too
         let mut app = Recorder {
             quit_on: Some(Event::Wake),
             ..Recorder::default()
@@ -1755,7 +1751,7 @@ pub(crate) mod tests {
         waker.wake();
         assert!(WAKE.lock().unwrap().is_none());
 
-        // not woken before it starts: nothing to deliver
+        // no wake before it starts, so nothing is delivered
         WOKEN.store(false, Ordering::SeqCst);
         let (tx3, rx3) = mpsc::channel();
         drop(Waking::listen(tx3));
@@ -1820,7 +1816,7 @@ pub(crate) mod tests {
             got,
             [&Event::Key(Key::Char('a')), &Event::Key(Key::Esc), &Event::Key(Key::Up)]
         );
-        // and then says it can read no more
+        // then it reports the stream closed
         assert_eq!(closed.as_ref().unwrap_err().to_string(), "closed");
     }
 
@@ -1829,7 +1825,7 @@ pub(crate) mod tests {
         let (tx, _rx) = mpsc::channel();
         let stopped = Control::default();
         stopped.stop.store(true, Ordering::SeqCst);
-        // one reader for both, so it can count its reads
+        // one reader shared by both, so we can count the reads
         let mut reads = 0;
         let mut read = |buf: &mut [u8]| {
             reads += 1;
@@ -1877,7 +1873,7 @@ pub(crate) mod tests {
     fn suspending_outside_an_app_just_runs_the_closure_and_the_screen_is_redrawn_after() {
         assert_eq!(suspend(|| 7).unwrap(), 7);
 
-        // after a suspend, every row is sent again, changed or not
+        // after a suspend every row is redrawn, whether it changed or not
         struct Suspends(usize);
         impl App for Suspends {
             fn view(&self, frame: &mut Frame) {
@@ -1930,12 +1926,12 @@ pub(crate) mod tests {
         assert!(!navigate(&mut at, 20, &scroll(Click), Keymap::Vim));
         let mut empty = 0;
         assert!(!navigate(&mut empty, 0, &Event::Key(Key::Down), Keymap::Vim));
-        // letters are left alone with the arrows alone
+        // with the arrows keymap, j/k/g/G aren't navigation
         for c in ['j', 'k', 'g', 'G'] {
             assert!(!navigate(&mut at, 20, &Event::Key(Key::Char(c)), Keymap::Arrows));
         }
         assert!(navigate(&mut at, 20, &Event::Key(Key::Up), Keymap::Arrows));
-        // a picker's keys leave the letters for typing
+        // the picker keymap leaves letters free for typing
         let mut at = 5;
         for (key, want) in [
             (Key::Ctrl('n'), 6),
@@ -1978,7 +1974,7 @@ pub(crate) mod tests {
             assert!(unpause.idle.load(Ordering::SeqCst), "paused, so not reading");
             unpause.pause.store(false, Ordering::SeqCst);
         });
-        // a byte that's no key, a key, then nobody to send the next one to
+        // a byte that isn't a key, then a key, then the receiver is gone
         let mut script = vec![&[0x1c][..], b"a", b"b"].into_iter();
         let mut rx = Some(rx);
         listen(
@@ -2005,7 +2001,7 @@ pub(crate) mod tests {
         crate::set_color_mode(crate::ColorMode::None);
         let out = crate::output::capture(|| {
             let app = crate::output::with_terminal(false, || run(Recorder::default())).unwrap();
-            // told its size first, as on a terminal
+            // it gets its size first, like on a real terminal
             assert_eq!(
                 app.seen,
                 [Event::Resize {
@@ -2020,7 +2016,7 @@ pub(crate) mod tests {
     #[test]
     fn only_one_app_runs_at_a_time() {
         let only = Only::claim().unwrap();
-        // refused before the terminal is touched, so this is safe on a real one
+        // rejected before the terminal is touched, so this is safe to run on a real one
         let nested = crate::output::with_terminal(true, || run(Recorder::default()));
         let err = nested.err().expect("a second app shouldn't start");
         assert_eq!(err.to_string(), "an app is already running");
@@ -2048,12 +2044,12 @@ pub(crate) mod tests {
                 .unwrap_err()
         };
 
-        // while an app has the screen, the message is kept rather than printed over it
+        // while an app is on screen, the message is held back instead of printed over it
         ON_SCREEN.store(true, Ordering::SeqCst);
         worker();
         ON_SCREEN.store(false, Ordering::SeqCst);
         let on_screen = HANDED_ON.load(Ordering::SeqCst);
-        // and with no app on the screen, printed as usual
+        // with no app on screen it prints normally
         worker();
         let off_screen = HANDED_ON.load(Ordering::SeqCst) - on_screen;
         drop(hook);
@@ -2065,7 +2061,7 @@ pub(crate) mod tests {
         kept.retain(|t| !t.contains(MARK));
         assert_eq!(ours.len(), 1, "{ours:?}");
         assert!(
-            // file!() and not a written path, which Windows spells with backslashes
+            // use file!() rather than a literal path, since Windows uses backslashes
             ours[0].starts_with(&format!("thread '<unnamed>' panicked at {}:", file!())),
             "{ours:?}"
         );
@@ -2091,7 +2087,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        // as the app's own thread is while it runs
+        // set up like the app's thread is while it runs
         RUNNING.with(|r| {
             *r.borrow_mut() = Some(Running {
                 raw: None,
@@ -2128,7 +2124,7 @@ pub(crate) mod tests {
                 frame.print(frame.area(), 0, "shown");
             }
             fn event(&mut self, event: &Event) -> Flow {
-                // as `suspend` does when it can't
+                // what suspend() does when it can't get the terminal back
                 if *event == Event::Key(Key::Char('s')) {
                     lose(io::Error::other("no terminal"));
                 }
@@ -2141,7 +2137,7 @@ pub(crate) mod tests {
         let mut app = Suspends(0);
         let err = drive(&mut app, &rx, &mut out, &mut || (10, 1)).unwrap_err();
         assert_eq!(err.to_string(), "no terminal");
-        // not drawn again after
+        // and nothing is drawn after that
         assert_eq!(String::from_utf8(out).unwrap().matches("shown").count(), 1);
         assert!(LOST.with(|l| l.borrow().is_none()));
     }
@@ -2152,7 +2148,7 @@ pub(crate) mod tests {
         unsafe extern "C" {
             fn raise(sig: i32) -> i32;
         }
-        // drawing tests elsewhere set their own Ctrl-C handler; capturing keeps them apart
+        // other drawing tests install their own Ctrl-C handler; capture() serializes them with us
         crate::output::capture(|| {
             let pass = term::PassCtrlC::new();
             // SAFETY: SIGINT goes to `pass`, which does nothing
@@ -2230,7 +2226,7 @@ pub(crate) mod tests {
             (150, Event::Key(Key::Char('q'))),
         ]);
         drive(&mut app, &rx, &mut Vec::new(), &mut || (4, 1)).unwrap();
-        // once to start, once for the x; no ticks in all that time
+        // two frames: the first one and the one after 'x'; no ticks in between
         assert_eq!(app.frames.get(), 2);
         assert!(!app.seen.contains(&Event::Tick), "{:?}", app.seen);
     }
@@ -2243,7 +2239,7 @@ pub(crate) mod tests {
         };
         let rx = later(vec![(0, Event::Focus(false)), (200, Event::Key(Key::Char('q')))]);
         drive(&mut app, &rx, &mut Vec::new(), &mut || (4, 1)).unwrap();
-        // drawn to start, perhaps a few times before focus went, and once for losing it
+        // drawn at the start, maybe a few more times before focus went, and once on losing it
         assert!(app.frames.get() <= 4, "{}", app.frames.get());
 
         let mut app = Asking {
@@ -2265,7 +2261,7 @@ pub(crate) mod tests {
         let rx = later(vec![(0, Event::Focus(false)), (300, Event::Key(Key::Char('q')))]);
         drive(&mut app, &rx, &mut Vec::new(), &mut || (4, 1)).unwrap();
         let ticks = app.seen.iter().filter(|e| **e == Event::Tick).count();
-        // asked for again in every frame, but a moment gone is due only until it's been drawn
+        // requested every frame, but a deadline in the past only fires until it's been drawn
         assert!(ticks >= 1, "{:?}", app.seen);
     }
 
@@ -2320,7 +2316,7 @@ pub(crate) mod tests {
             let mut out = Vec::new();
             drive(&mut Coloured, &rx, &mut out, &mut || (4, 1)).unwrap();
             let out = String::from_utf8(out).unwrap();
-            // to start, once settled, and on coming back; not for the key or for leaving
+            // at startup, once settled, and on refocus; not for the key press or for leaving
             assert_eq!(out.matches("\x1b]11;").count(), 3, "{out:?}");
         });
     }

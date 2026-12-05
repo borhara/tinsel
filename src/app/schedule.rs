@@ -113,10 +113,10 @@ mod tests {
         assert_eq!(wants.ambient, Some(10), "the fastest asked for wins");
         assert_eq!(next_frame(wants, 2.0, 60, true), Some(2.1));
         assert_eq!(next_frame(wants, 2.0, 60, false), None);
-        // never quicker than the app draws at all
+        // never faster than the app's overall frame rate
         wants.animate_fps(120);
         assert_eq!(next_frame(wants, 0.0, 20, true), Some(0.05));
-        // motion and ambient together: whichever comes first
+        // with both motion and ambient frames, whichever is due first
         wants.animate();
         assert_eq!(next_frame(wants, 0.0, 20, false), Some(0.05));
     }
@@ -132,7 +132,7 @@ mod tests {
         wants.animate_fps(1);
         assert_eq!(next_frame(wants, 1.0, 60, true), Some(2.0));
         assert_eq!(next_frame(wants, 1.0, 60, false), Some(60.0));
-        // a moment already gone is due at once
+        // a time in the past is due immediately
         let mut late = Wants::default();
         late.redraw_at(0.5);
         assert_eq!(next_frame(late, 1.0, 60, true), Some(0.5));
@@ -145,7 +145,7 @@ mod tests {
         clock.focus(false, 3.0);
         assert!(!clock.focused());
         assert_eq!(clock.at(10.0), 3.0);
-        // lost twice is still lost from the first time
+        // losing focus twice still counts from the first time
         clock.focus(false, 5.0);
         assert_eq!(clock.at(10.0), 3.0);
         clock.focus(true, 10.0);

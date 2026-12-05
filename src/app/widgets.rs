@@ -218,7 +218,7 @@ impl Wrap {
     fn char(&mut self, c: char) {
         let cw = text::char_width(c);
         if self.word_w > 0 && self.word_w + cw > self.cols {
-            // a word wider than a line: break it here
+            // a word wider than the line: break it here
             self.end_word();
         }
         self.begin_word();
@@ -571,7 +571,7 @@ impl Widget for Panel<'_> {
         }
         let (w, h, t) = (area.width, area.height, frame.ambient_time());
         if self.focused {
-            // the light running round the border
+            // the glint that runs around the border
             frame.animate_fps(GLINT_FPS);
         }
         let perimeter = 2 * (w - 1) + 2 * (h - 1);
@@ -589,7 +589,7 @@ impl Widget for Panel<'_> {
         let quiet = Pen::fg(LINE);
         let pen = |i: usize| if self.focused { Pen::fg(color(i)) } else { quiet };
 
-        // the title and footer sit on the border, so it's built a cell at a time around them
+        // the title and footer sit on the border, so build it cell by cell around them
         let mut title = Spans::new().push(quiet, " ");
         if self.focused {
             let b = (crate::widgets::turn(t, 2.6).sin() + 1.0) / 2.0;
@@ -611,8 +611,8 @@ impl Widget for Panel<'_> {
         };
         let pill_w = pill.width();
         let room = w.saturating_sub(6 + title.width());
-        // short of room, the count goes before any of the title does, and with no room at
-        // all the title goes too
+        // when space is short, drop the count before truncating the title, and drop the title
+        // when there's no room at all
         let (name, pill) = if text::width(&self.title) + pill_w <= room {
             (self.title.clone(), pill)
         } else if w >= 5 + title.width() {
@@ -620,7 +620,7 @@ impl Widget for Panel<'_> {
         } else {
             (String::new(), Spans::new())
         };
-        // a title with colours of its own is drawn as it comes
+        // a title with its own colours is drawn as is
         let styled = self.title.contains('\x1b');
         let title = if name.is_empty() {
             Spans::new()
@@ -637,7 +637,7 @@ impl Widget for Panel<'_> {
         if w > 2 {
             top = top.push(pen(1), "─").append(title);
         }
-        // the status, with a dash either side of it and a space inside those
+        // the status, framed as "─ status ─"
         let spare = (w - 1).saturating_sub(top.width() + 4);
         let status = match text::width(&self.status) {
             0 => String::new(),
@@ -1083,7 +1083,7 @@ impl Widget for Plot {
         let h = area.height;
         let left = area.x + area.width - shown.len();
         for row in 0..h {
-            // drawn from the bottom up; each row's colour is its height
+            // drawn bottom up; each row's colour depends on its height
             let t = (h - 1 - row) as f32 / h.saturating_sub(1).max(1) as f32;
             let color = match self.color {
                 Some(c) => mix(mix(TRACK, c, 0.45), c, t),
@@ -1197,8 +1197,7 @@ pub fn big(text: &str) -> Block {
         } else {
             glyph.map(String::from)
         };
-        // a little space between glyphs, punctuation included, so a clock's colon sits
-        // evenly between its digits
+        // a gap between glyphs (punctuation too), so a clock's colon sits evenly between digits
         let gap = i > 0;
         for (row, part) in rows.iter_mut().zip(glyph) {
             if gap {
@@ -1307,7 +1306,7 @@ impl Widget for Loading {
             }
             return;
         }
-        // centred as a whole, so the second line keeps its place under the label
+        // centre the block as a whole, so the second line stays aligned under the label
         let w = lines.iter().map(|l| text::width(l)).max().unwrap_or(0).min(area.width);
         let h = lines.len().min(area.height);
         let at = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
@@ -1428,7 +1427,7 @@ impl Footer {
         let mut line = Line::new();
         for group in &self.groups {
             for (i, (key, what)) in group.iter().enumerate() {
-                // three spaces between groups, " · " between hints in one
+                // three spaces between groups, " · " between hints within a group
                 let gap = if line.width() == 0 { 0 } else { 3 };
                 let hint = text::width(key) + 1 + text::width(what);
                 if line.width() + gap + hint > room {
@@ -1527,7 +1526,7 @@ fn wander(density: f32, area: Rect, frame: &mut Frame, t: f64) {
         let age = t / life + noise(star, 12) as f64;
         let (lived, p) = (age.floor() as u64 as u32, age.fract() as f32);
         let b = (p * std::f32::consts::PI).sin().powi(3);
-        // hidden near the ends of its life so it never visibly jumps
+        // hide it near the start and end of its cycle so it never visibly jumps
         if b < 0.08 {
             continue;
         }
@@ -1656,7 +1655,7 @@ mod tests {
             lines.remove(1).trim_end().ends_with("100%"),
             "clamped, and no trailing gap"
         );
-        // centred as a whole in the area, the bar still under the label
+        // centred as a block in the area, with the bar still under the label
         let middle = drawn(
             Loading::new("ab")
                 .spinner(crate::Spinner::Arc)
@@ -1705,7 +1704,7 @@ mod tests {
             wrap("\x1b[31maa bb cc\x1b[39m", 2),
             ["\x1b[31maa", "\x1b[31mbb", "\x1b[31mcc\x1b[39m"]
         );
-        // a long styled word is broken by columns, not inside its escape code
+        // a long styled word is broken by display columns, never inside an escape code
         assert_eq!(
             wrap("\x1b[38;2;1;2;3mabcdef", 3),
             ["\x1b[38;2;1;2;3mabc", "\x1b[38;2;1;2;3mdef"]
@@ -1725,7 +1724,7 @@ mod tests {
     fn stats_go_big_when_there_is_room() {
         let stat = Stat::new("p95", "12").note(crate::palette::SOFT, "ms");
         assert_eq!(drawn(10, 5, &stat), "p95\n╶┐  ╶─╮\n │  ╭─╯\n╶┴╴ ╰─╴\nms");
-        // too narrow for big digits: plain, with the note right under
+        // too narrow for big digits: plain text, with the note right below
         assert_eq!(drawn(4, 5, &stat), "p95\n12\nms\n\n");
         assert_eq!(drawn(10, 4, Stat::new("n", "7")), "n\n╶─┐\n  │\n  ╵");
     }
@@ -1748,9 +1747,9 @@ mod tests {
         assert_eq!(drawn(3, 1, Plot::new(&values).range(0.0, 10.0)), "█ ▄");
         assert_eq!(drawn(3, 1, Plot::new(&values).range(5.0, 10.0)), "█");
         assert_eq!(drawn(2, 1, Plot::new(&values).color(crate::palette::SAGE)), " █");
-        // fewer values than columns sit at the right
+        // with fewer values than columns, they're right-aligned
         assert_eq!(drawn(5, 1, Plot::new(&[1.0])), "    █");
-        // below zero, the chart starts at the lowest value
+        // with negative values, the chart's baseline is the lowest value
         assert_eq!(drawn(3, 1, Plot::new(&[-1.0, 1.0])), "  █");
     }
 
@@ -1802,8 +1801,8 @@ mod tests {
         let top = |w: usize, panel: Panel| drawn(w, 2, panel).lines().next().unwrap().to_string();
         let panel = || Panel::new("services").count(12).status("staging · read now");
         assert_eq!(top(40, panel()), "╭─ services 12 ─── staging · read now ─╮");
-        // short of room the status is cut, then left off, then the count goes, and then the
-        // title is cut, until there's no room for it at all
+        // as space shrinks: the status is truncated, then dropped, then the count goes, then
+        // the title is truncated until there's no room for it at all
         assert_eq!(top(30, panel()), "╭─ services 12 ─ staging ·… ─╮");
         assert_eq!(top(24, panel()), "╭─ services 12 ────────╮");
         assert_eq!(top(14, panel()), "╭─ servic… ──╮");
@@ -1812,7 +1811,7 @@ mod tests {
         assert_eq!(top(6, panel()), "╭─ … ╮");
         assert_eq!(top(5, panel()), "╭───╮");
         assert_eq!(top(20, Panel::new("").status("live")), "╭─────────── live ─╮");
-        // whatever the width, the border stays whole
+        // at every width the border stays intact
         for w in 2..48 {
             for panel in [panel(), panel().focused(true)] {
                 let line = top(w, panel);
@@ -1837,7 +1836,7 @@ mod tests {
             .keys(&[("↑↓", "move"), ("enter", "open"), ("/", "filter")])
             .keys(&[("r", "refresh")])
             .status("staging · 3s ago");
-        // what's at the left, and that the status is whole at the right
+        // the left part, and a check that the status on the right is intact
         let keys = |w: usize| {
             let shown = drawn(w, 1, &footer);
             assert!(shown.ends_with("staging · 3s ago"), "{w}: {shown:?}");
@@ -1845,7 +1844,7 @@ mod tests {
             shown[..shown.len() - "staging · 3s ago".len()].trim_end().to_string()
         };
         assert_eq!(keys(61), "↑↓ move · enter open · / filter   r refresh");
-        // the second group goes, then the first loses hints from its end
+        // the second group goes first, then the first group loses hints from the end
         assert_eq!(keys(60), "↑↓ move · enter open · / filter");
         assert_eq!(keys(49), "↑↓ move · enter open · / filter");
         assert_eq!(keys(48), "↑↓ move · enter open");
@@ -1855,7 +1854,7 @@ mod tests {
         assert_eq!(keys(24), "");
         assert_eq!(keys(16), "");
         assert_eq!(drawn(10, 1, &footer), "staging ·…");
-        // a later group never jumps ahead of one that didn't fit
+        // a later group is never shown in place of an earlier one that didn't fit
         let footer = Footer::new()
             .keys(&[("enter", "open the thing")])
             .keys(&[("q", "quit")]);
@@ -1921,7 +1920,7 @@ mod tests {
         f.render(f.area(), List::new(items).selected(19));
         let shown = f.snapshot().plain();
         assert!(shown.contains("› item 19") && !shown.contains("item 15"), "{shown}");
-        // and a scrollbar, thumb at the bottom
+        // and a scrollbar with the thumb at the bottom
         assert!(shown.lines().last().unwrap().ends_with('┃'));
     }
 
@@ -1939,7 +1938,7 @@ mod tests {
         assert_eq!(wrap(&format!("{osc} b"), 10), [format!("{osc} b")]);
         assert_eq!(wrap("a\x1bc b", 10), ["a\x1bc b"]);
         assert_eq!(wrap("cut\x1b", 10), ["cut\x1b"]);
-        // escapes alone take no room, so the leading spaces around them go as usual
+        // escape codes take no width, so leading spaces around them are trimmed as usual
         assert_eq!(wrap("\x1b[1m \x1b[0m x", 10), ["\x1b[1m\x1b[0mx"]);
     }
 

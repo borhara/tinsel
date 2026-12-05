@@ -26,9 +26,8 @@ const COPY: &[&[&str]] = &[
     &["wl-copy"],
     &["xclip", "-selection", "clipboard"],
     &["xsel", "--clipboard", "--input"],
-    // clip.exe reads its input in the console's code page, which garbles anything beyond
-    // ASCII, so PowerShell is asked to read it as UTF-8; clip.exe is left for a Windows
-    // without it
+    // clip.exe reads input in the console code page, which garbles anything non-ASCII, so
+    // try PowerShell with UTF-8 first; clip.exe is the fallback for Windows without it
     &[
         "powershell.exe",
         "-NoProfile",
@@ -45,7 +44,7 @@ const PASTE: &[&[&str]] = &[
     &["wl-paste", "--no-newline"],
     &["xclip", "-selection", "clipboard", "-o"],
     &["xsel", "--clipboard", "--output"],
-    // written as UTF-8, and as it is, without the newline printing it would add
+    // write it as UTF-8, exactly as is, without the trailing newline printing would add
     &[
         "powershell.exe",
         "-NoProfile",
@@ -86,7 +85,7 @@ fn run_paste(tool: &[&str], wait: Duration) -> Option<String> {
         .spawn()
         .ok()?;
     let deadline = Instant::now() + wait;
-    // read on a thread of its own, so a tool that never finishes can be given up on
+    // read on a separate thread so we can give up on a tool that never finishes
     let mut stdout = child.stdout.take()?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -94,7 +93,7 @@ fn run_paste(tool: &[&str], wait: Duration) -> Option<String> {
         let _ = tx.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
     });
     let read = rx.recv_timeout(wait).ok().and_then(Result::ok);
-    // its output is all there, but it may not have finished yet
+    // we have all its output, but it may not have exited yet
     let mut status = None;
     while read.is_some() && status.is_none() && Instant::now() < deadline {
         match child.try_wait() {
@@ -124,7 +123,7 @@ fn run_copy(tool: &[&str], text: &str) -> bool {
     else {
         return false;
     };
-    // the pipe is closed before waiting, so the tool sees the end of the text
+    // close the pipe before waiting, so the tool sees EOF
     let wrote = child
         .stdin
         .take()
@@ -187,7 +186,7 @@ mod tests {
     #[test]
     fn the_terminal_is_asked_with_osc_52() {
         assert_eq!(osc52("hi"), "\x1b]52;c;aGk=\x07");
-        // nobody to ask off a terminal
+        // no terminal to ask
         crate::output::with_terminal(false, || assert!(!ask_terminal("hi")));
     }
 
@@ -207,7 +206,7 @@ mod tests {
         let started = Instant::now();
         assert_eq!(run_paste(&["sleep", "30"], Duration::from_millis(200)), None);
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
-        // and one that's printed everything but doesn't finish
+        // and one that prints everything but never exits
         assert_eq!(
             run_paste(
                 &["sh", "-c", "printf x; exec 1>&-; sleep 30"],

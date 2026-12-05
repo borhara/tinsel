@@ -172,9 +172,8 @@ impl StepCommand<'_, '_> {
                 Err(e) => break Err(RunErrorKind::Spawn(e)),
             }
         };
-        // anything the command started and left running (a background job, or the children
-        // of a killed shell) can hold its output open for ever, so stop waiting soon after
-        // the command itself has gone
+        // anything the command left running (a background job, or children of a killed shell)
+        // can keep the pipes open forever, so stop waiting shortly after the command exits
         let grace = Instant::now() + Duration::from_millis(250);
         while readers.iter().any(|r| !r.is_finished()) && Instant::now() < grace {
             thread::sleep(Duration::from_millis(10));
@@ -309,7 +308,7 @@ impl std::error::Error for RunError {
     }
 }
 
-// a command can be set up on one thread and run on another, as it could before
+// keep StepCommand Send + Sync, so a command can be built on one thread and run on another
 const _: fn() = || {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<StepCommand<'static, 'static>>();

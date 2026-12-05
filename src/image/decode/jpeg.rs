@@ -13,7 +13,7 @@ pub(super) fn decode(b: &[u8]) -> Result<Pixels, String> {
     let mut segments = Segments { b, at: 2 };
     loop {
         let Some(next) = segments.next() else {
-            // a picture whose end marker is missing still shows what it has
+            // a file missing its end marker still shows what was decoded
             if d.frame.is_some() {
                 break;
             }
@@ -45,7 +45,7 @@ pub(super) fn decode(b: &[u8]) -> Result<Pixels, String> {
 
 const SHORT: &str = "a JPEG cut short";
 
-// where each coefficient in a block's zigzag order sits in the 8x8 square
+// maps zigzag order to position in the 8x8 block
 const ZIGZAG: [usize; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
     28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54,
@@ -257,7 +257,7 @@ impl Decoder {
             }
         };
         if n == 1 {
-            // one channel on its own goes block by block across what it covers, not by MCU
+            // a single-component scan goes block by block over that component, not by MCU
             let (ci, _, _) = which[0];
             let c = &mut frame.comps[ci];
             let cw = (frame.width * c.h).div_ceil(frame.hmax).div_ceil(8);
@@ -317,17 +317,17 @@ impl Decoder {
             }
             planes.push((plane, stride, c.h, c.v));
         }
-        // three channels are YCbCr, unless Adobe's marker says they're RGB as they are
+        // three components are YCbCr, unless the Adobe marker says they're plain RGB
         let rgb = frame.comps.len() == 3 && (self.adobe == Some(0) || frame.comps.iter().map(|c| c.id).eq(*b"RGB"));
         let mut rgba = Vec::with_capacity(w * h * 4);
-        // a channel at a pixel; one stored at less than full size is blended from the samples
-        // around it, as libjpeg's fancy upsampling does, rather than repeated in blocks
+        // sample a component at a pixel. Subsampled components are interpolated from nearby
+        // samples, like libjpeg's fancy upsampling, instead of repeated in blocks
         let sample = |(plane, stride, ch, cv): &(Vec<u8>, usize, usize, usize), x: usize, y: usize| {
             let at = |sx: usize, sy: usize| f32::from(plane[sy * stride + sx]);
             if *ch == frame.hmax && *cv == frame.vmax {
                 return at(x, y);
             }
-            // where the pixel's centre falls among the channel's samples, kept inside it
+            // where the pixel centre falls in the component's sample grid, clamped to it
             let (fx, fy) = (frame.hmax as f32 / *ch as f32, frame.vmax as f32 / *cv as f32);
             let (cw, chh) = ((w * ch).div_ceil(frame.hmax), (h * cv).div_ceil(frame.vmax));
             let sx = ((x as f32 + 0.5) / fx - 0.5).clamp(0.0, (cw - 1) as f32);
@@ -400,7 +400,7 @@ impl Scan {
                 if t > 15 {
                     return Err(BROKEN.into());
                 }
-                // wrapping, as only a broken file gets anywhere near the ends
+                // wrapping, since only a corrupt file gets anywhere near overflow
                 *pred = pred.wrapping_add(extend(bits.get(t), t));
                 coefs[0] = pred.wrapping_shl(u32::from(al)) as i16;
             } else if bits.get(1) == 1 {
@@ -413,7 +413,7 @@ impl Scan {
         let ac = ac.ok_or(MISSING)?;
         let start = ss.max(1);
         if ah == 0 {
-            // the coefficients themselves: all at once for baseline, or a band of them
+            // the AC coefficients: all of them for baseline, or one spectral band for progressive
             if *eobrun > 0 {
                 *eobrun -= 1;
                 return Ok(());
@@ -424,7 +424,7 @@ impl Scan {
                 let (r, s) = (usize::from(rs >> 4), rs & 15);
                 if s == 0 {
                     if r < 15 {
-                        // the rest of the band is zero, here and in the blocks after
+                        // end-of-band run: the rest of this band is zero, here and in the next blocks
                         *eobrun = (1 << r) - 1 + if r > 0 { bits.get(r as u8) } else { 0 };
                         break;
                     }
@@ -440,7 +440,7 @@ impl Scan {
             }
             return Ok(());
         }
-        // a refining scan: one more bit of each coefficient already there, and new ones
+        // a refinement scan: one more bit for existing coefficients, plus new ones
         let (p1, m1) = (1i16 << al, -1i16 << al);
         let refine = |bits: &mut Bits, c: &mut i16| {
             if bits.get(1) == 1 && *c & p1 == 0 {
@@ -459,7 +459,7 @@ impl Scan {
                     *eobrun = (1 << r) + if r > 0 { bits.get(r as u8) } else { 0 };
                     break;
                 }
-                // past `r` zeros, refining what's set on the way, to where the new one goes
+                // skip `r` zeros, refining nonzero coefficients on the way, to where the new one goes
                 while k <= se {
                     if coefs[k] != 0 {
                         refine(bits, &mut coefs[k]);
@@ -493,7 +493,7 @@ impl Scan {
 const MISSING: &str = "a JPEG scan whose Huffman table is missing";
 const BROKEN: &str = "a JPEG whose picture data is broken";
 
-// a value of `t` bits, read as JPEG writes negatives
+// sign-extend a `t`-bit value the way JPEG encodes negatives
 fn extend(v: u32, t: u8) -> i32 {
     if t == 0 {
         return 0;
@@ -504,7 +504,7 @@ fn extend(v: u32, t: u8) -> i32 {
 
 /// A Huffman table: a lookup for codes up to 9 bits, and the slower way for longer ones.
 struct Huffman {
-    // for each 9-bit prefix, the code's length and value, or length 0 for a longer code
+    // lookup by 9-bit prefix: the code's length and value, or length 0 if the code is longer
     fast: Vec<(u8, u8)>,
     max: [i32; 17],
     offset: [i32; 17],
@@ -630,7 +630,7 @@ impl<'a> Bits<'a> {
         v
     }
 
-    // past a restart marker, starting afresh on a byte
+    // skip a restart marker and realign to a byte boundary
     fn restart(&mut self) {
         self.acc = 0;
         self.n = 0;
@@ -643,7 +643,7 @@ impl<'a> Bits<'a> {
         }
     }
 
-    // where the data ends: at the marker after it
+    // where the entropy-coded data ends: at the next marker
     fn end(&self) -> usize {
         let mut at = self.at;
         while at + 1 < self.b.len()

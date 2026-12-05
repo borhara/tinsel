@@ -84,9 +84,9 @@ fn mode_from(code: u8) -> Option<ColorMode> {
     }
 }
 
-// The mode chosen with set_color_mode, which wins over anything worked out; 0 = none chosen.
+// The mode set with set_color_mode, which overrides detection; 0 = not set.
 static CHOSEN: AtomicU8 = AtomicU8::new(0);
-// The mode worked out for stdout and for stderr, each decided the first time it's needed.
+// The detected mode for stdout and for stderr, each worked out on first use.
 static DETECTED: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
 
 fn stream_slot(stream: Target) -> &'static AtomicU8 {
@@ -128,7 +128,7 @@ pub(crate) fn color_mode_for(stream: Target) -> ColorMode {
     if mode != ColorMode::None {
         crate::term::enable_escapes();
     }
-    // threads deciding at once decide alike; whichever lands first is kept
+    // threads racing here all compute the same answer; whichever stores first wins
     let _ = slot.compare_exchange(0, mode_code(mode), Ordering::Relaxed, Ordering::Relaxed);
     mode_from(slot.load(Ordering::Relaxed)).unwrap_or(mode)
 }
@@ -344,8 +344,7 @@ fn depth(env: &ColorEnv) -> (ColorMode, String) {
             (ColorMode::TrueColor, format!("COLORTERM={v}"))
         }
         (Some(v), _) => (ColorMode::Ansi256, format!("COLORTERM={v} doesn't promise truecolor")),
-        // a terminal that names itself without 256color (the Linux console, plain xterm,
-        // screen) is only sure to have the 16
+        // a TERM without 256color (the Linux console, plain xterm, screen) only guarantees 16
         (None, Some(term)) if !["256color", "direct", "truecolor"].iter().any(|t| term.contains(t)) => {
             (ColorMode::Ansi16, format!("TERM={term} promises 16 colours"))
         }
@@ -368,11 +367,11 @@ pub enum Theme {
     Light,
 }
 
-// The theme chosen with set_theme, which wins over the one worked out: 0 = none chosen,
-// 1 = dark, 2 = light.
+// The theme set with set_theme, which overrides detection: 0 = not set, 1 = dark,
+// 2 = light.
 static THEME_CHOSEN: AtomicU8 = AtomicU8::new(0);
-// The theme worked out, and how. Only one thread ever asks the terminal: any others that
-// need the theme meanwhile wait for its answer rather than asking again over it.
+// The detected theme, and how it was found. Only one thread ever queries the terminal;
+// others that need it meanwhile wait for that answer instead of querying on top of it.
 static THEME_DETECTED: std::sync::OnceLock<(Theme, String)> = std::sync::OnceLock::new();
 
 /// The theme in use. Decided once: from `TINSEL_THEME` (`light` or `dark`) if set, then the
@@ -431,7 +430,7 @@ fn pick_theme_why(
         Some(n) if n.eq_ignore_ascii_case("dark") => return (Theme::Dark, format!("TINSEL_THEME={n}")),
         _ => {}
     }
-    // "fg;bg" in the 16-colour palette: 7 and 9-15 are light backgrounds
+    // COLORFGBG is "fg;bg" as 16-colour indexes: 7 and 9-15 are light backgrounds
     if let Some(bg) = colorfgbg.and_then(|v| v.rsplit(';').next()?.parse::<u8>().ok()) {
         let theme = if bg == 7 || bg > 8 { Theme::Light } else { Theme::Dark };
         return (theme, format!("COLORFGBG={}", colorfgbg.unwrap_or_default()));
@@ -606,7 +605,7 @@ impl Accent {
 /// Where tinsel's pinks sit on the colour wheel.
 const PINK_HUE: f32 = 338.0;
 
-// the accent's hue in degrees as f32 bits; 0 = not decided yet
+// the accent hue in degrees, stored as f32 bits; 0 = not set yet
 static ACCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The accent in use, by name if it has one, for [`doctor`](crate::doctor).
@@ -647,7 +646,7 @@ fn accent_hue() -> f32 {
 
 /// Choose the accent colour, for a brand or a `--accent` flag.
 pub fn set_accent(accent: Accent) {
-    // a hue of exactly 0.0 has bits 0, which means "undecided", so nudge it
+    // a hue of exactly 0.0 has bits 0, which means "not set", so nudge it
     let hue = accent.hue().max(f32::MIN_POSITIVE);
     ACCENT.store(hue.to_bits(), Ordering::Relaxed);
 }
@@ -694,7 +693,7 @@ pub(crate) fn push_sgr(out: &mut String, rgb: Rgb, layer: u8) {
             out.push(';');
             push_number(out, b);
         }
-        // 30-37 and 90-97 for the text, 40-47 and 100-107 behind it
+        // 30-37 and 90-97 for foreground, 40-47 and 100-107 for background
         ColorMode::Ansi16 => match ansi16(Rgb(r, g, b)) {
             n @ 0..8 => push_number(out, layer - 8 + n),
             n => push_number(out, layer + 52 + n - 8),
@@ -933,7 +932,7 @@ pub fn gradient(s: &str, stops: &[Rgb], shift: f32) -> String {
 pub struct Line {
     text: String,
     width: usize,
-    // how far [`wrap`](Line::wrap) indents the pieces after the first: a kv line's key column
+    // how far [`wrap`](Line::wrap) indents continuation lines, e.g. a kv line's key column
     hang: usize,
 }
 
@@ -977,8 +976,8 @@ impl Line {
 
     /// A muted, aligned key followed by a value - the row shape cards are built from.
     pub fn kv(color: Rgb, key: &str, value: &str) -> Self {
-        // a column of 10 for the keys, and always a space after a longer one, measured in
-        // columns so wide keys line up too
+        // keys get a 10-column field (always followed by a space if longer), measured in
+        // display columns so wide keys line up too
         let key = Line::new().push(palette::MUTED, &format!("{} ", crate::text::pad(key, 9)));
         let hang = key.width;
         Line {
@@ -1016,10 +1015,10 @@ impl Line {
             .collect();
         let ranges = wrap_ranges(&plain, cols, hang);
 
-        // Walk the styled text, copying each visible cluster into the piece whose range holds
-        // it and dropping the spaces a break swallowed. Every colour code seen so far is kept, so
-        // a new piece can replay them and start in the state the last one stopped in; each piece
-        // but the last is closed with a reset (and an open link ended) so its padding stays plain.
+        // Walk the styled text, copying each visible cluster into the piece whose range contains
+        // it and dropping spaces eaten by a line break. We keep every colour code seen so far so
+        // each new piece can replay them and start in the state the previous one ended in; every
+        // piece but the last ends with a reset (and closes any open link) so padding stays plain.
         let mut pieces = Vec::new();
         let mut piece = Line::new();
         let (mut colours, mut link) = (String::new(), None::<String>);
@@ -1075,7 +1074,7 @@ fn wrap_ranges(plain: &[(&str, usize)], cols: usize, hang: usize) -> Vec<(usize,
     let mut i = 0;
     while i < plain.len() {
         let w = plain[i].1;
-        // a character wider than the whole room still goes somewhere
+        // a character wider than the whole width still has to go on some line
         if used + w <= room || used == 0 {
             used += w;
             i += 1;
@@ -1089,7 +1088,7 @@ fn wrap_ranges(plain: &[(&str, usize)], cols: usize, hang: usize) -> Vec<(usize,
             }
             col += w;
         }
-        // the character that didn't fit may be the space itself
+        // the character that didn't fit might be the space itself
         let end = if space(i) { i } else { last_space.unwrap_or(i) };
         let mut end_trim = end;
         while end_trim > start && space(end_trim - 1) {
@@ -1154,7 +1153,7 @@ mod tests {
         let rose = for_light(palette::ROSE);
         assert!(rose.0 > rose.1 && rose.0 > rose.2, "still reddest: {rose:?}");
         assert!(luminance(rose) < luminance(palette::ROSE));
-        // the track goes from dark grey to light grey
+        // on a light theme the track flips from dark grey to light grey
         assert!(luminance(for_light(palette::TRACK)) > 0.6);
     }
 
@@ -1224,7 +1223,7 @@ mod tests {
         assert_eq!(mode(&[("CLICOLOR_FORCE", "1")], false), ColorMode::Ansi256);
         assert_eq!(mode(&[("CLICOLOR_FORCE", "0")], false), ColorMode::None);
         assert_eq!(mode(&[("FORCE_COLOR", "1"), ("TERM", "dumb")], true), ColorMode::Ansi16);
-        // 16 colours where TERM says no more and COLORTERM says nothing
+        // 16 colours when TERM says so and COLORTERM is unset
         assert_eq!(mode(&[("TERM", "linux")], true), ColorMode::Ansi16);
         assert_eq!(mode(&[("TERM", "xterm-256color")], true), ColorMode::Ansi256);
         assert_eq!(
@@ -1275,7 +1274,7 @@ mod tests {
 
     #[test]
     fn the_theme_comes_from_its_name_then_the_palette_then_the_background() {
-        // the background would say otherwise, so these weren't decided by asking
+        // the background query gives the opposite answer, so these must come from the name or palette
         let (dark, light) = (|| Some((0, 0, 0)), || Some((255, 255, 255)));
         assert_eq!(pick_theme(Some("light"), Some("0;0"), dark), Theme::Light);
         assert_eq!(pick_theme(Some("dark"), None, light), Theme::Dark);
@@ -1293,7 +1292,7 @@ mod tests {
             assert_eq!(pick_theme(None, None, || Some((20, 20, 20))), Theme::Dark);
             assert_eq!(pick_theme(None, None, || None), Theme::Dark);
         });
-        // with no terminal to ask, whatever the environment says it's a theme
+        // with no terminal to query, we still end up with some theme
         let _ = with_color_mode(ColorMode::TrueColor, detect_theme);
     }
 
@@ -1345,12 +1344,12 @@ mod tests {
 
     #[test]
     fn the_256_palette_is_matched_by_its_real_levels_and_greys() {
-        // a near-black stays near black, from the grey ramp, not mid grey
+        // near-black maps to the grey ramp's dark end, not a mid grey
         assert_eq!(ansi256(Rgb(38, 32, 36)), 235);
         assert_eq!(ansi256(Rgb(0, 0, 0)), 16);
         assert_eq!(ansi256(Rgb(255, 255, 255)), 231);
         assert_eq!(ansi256(Rgb(128, 128, 128)), 244);
-        // cube levels: 95 is level 1, 100 is nearer 95 than 135
+        // cube levels: 95 is level 1, and 100 is closer to 95 than 135
         assert_eq!(ansi256(Rgb(100, 0, 0)), 16 + 36);
         assert_eq!(ansi256(Rgb(255, 0, 0)), 196);
         assert_eq!(ansi256(Rgb(0, 175, 0)), 16 + 6 * 3);

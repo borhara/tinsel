@@ -61,7 +61,7 @@ impl<T: Send + 'static> Job<T> {
         let into = Arc::downgrade(&out);
         let waker = Waker::new();
         let thread = std::thread::spawn(move || {
-            // woken however the work ends, panicking included, so the app looks
+            // wakes the app however the work ends (including a panic), so it checks the result
             struct Wake(Waker);
             impl Drop for Wake {
                 fn drop(&mut self) {
@@ -70,7 +70,7 @@ impl<T: Send + 'static> Job<T> {
             }
             let _wake = Wake(waker);
             let done = work();
-            // nobody to hand it to once the job's been dropped
+            // the job was dropped, so there's nobody to hand the result to
             if let Some(into) = into.upgrade() {
                 *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
             }

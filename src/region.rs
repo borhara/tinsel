@@ -114,7 +114,7 @@ impl crate::display::Shown for Mutex<State> {
     }
 
     fn abandon(&self) {
-        // the panicking thread might be the one holding the lock, so never wait forever
+        // the panicking thread might hold the lock, so don't wait forever
         if let Some(mut s) = lock_patiently(self) {
             s.abandoned = true;
         }
@@ -178,7 +178,7 @@ impl Region {
     }
 
     fn start_drawing(&mut self) {
-        // settled before the first frame, since finding it out can mean asking the terminal
+        // detect the theme before the first frame, since that can mean querying the terminal
         crate::style::theme();
         self.holds_interrupt = term::guard_interrupt();
         crate::display::add(Arc::downgrade(&self.state) as Weak<dyn crate::display::Shown>);
@@ -186,7 +186,7 @@ impl Region {
         let (state, view, stop) = (self.state.clone(), self.view.clone(), self.stop.clone());
         self.thread = Some(thread::spawn(move || {
             while !stop.load(Ordering::Relaxed) {
-                // the view runs without the region locked, so it can take its own locks freely
+                // call the view without the region locked, so it can take its own locks freely
                 let lines = (lock(&view))().into_lines();
                 let mut s = lock(&state);
                 let every = s.every;
@@ -267,7 +267,7 @@ impl Region {
         if std::mem::replace(&mut self.closed, true) {
             return;
         }
-        // dropped while a panic unwinds: a view that panics again now would abort the program
+        // dropped during unwinding: if the view panicked again now it would abort the program
         let unwinding = thread::panicking();
         if prints_last_frame(self.mode, self.keep) && !unwinding {
             return (lock(&self.view))().print();
@@ -280,14 +280,14 @@ impl Region {
             handle.thread().unpark();
             handle.join()
         });
-        // a view that panicked on the drawing thread isn't asked again: it would panic again
+        // don't call a view again after it panicked on the drawing thread; it would just panic again
         let view_panicked = matches!(joined, Some(Err(_)));
         let last = if self.keep && !view_panicked && !unwinding {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (lock(&self.view))().into_lines()))
         } else {
             Ok(Vec::new())
         };
-        // the screen is put right whatever the view did
+        // restore the screen whatever the view did
         draw(&mut lock(&self.state), last.as_deref().unwrap_or_default(), true);
         crate::display::remove(Arc::as_ptr(&self.state));
         output::write("\x1b[?7h\x1b[?25h");
@@ -305,7 +305,7 @@ impl Drop for Region {
 }
 
 fn draw(s: &mut State, lines: &[String], last: bool) {
-    // the last frame is drawn even over a question: nothing would draw it later
+    // draw the last frame even while a prompt is open: nothing will draw it later
     if s.abandoned || (s.paused > 0 && !last) {
         return;
     }
@@ -327,11 +327,11 @@ fn frame(s: &mut State, lines: &[String], room: usize) -> String {
         buf += &line;
         buf += "\x1b[K\n";
     }
-    // no wrapping: an over-long line is cut at the edge rather than taking up two rows and
-    // throwing off the next redraw
+    // turn off autowrap so an over-long line is cut at the edge instead of taking two rows
+    // and throwing off the next redraw
     buf += "\x1b[?7l";
-    // counted in rows, not lines, since that's how the next frame finds its way back up: a
-    // line with a break in it takes two
+    // count rows, not lines, since the next frame counts rows to move back up; a line
+    // containing a newline takes two
     let rows: Vec<&str> = lines
         .iter()
         .flat_map(|line| line.split('\n'))
@@ -399,7 +399,7 @@ mod tests {
         let f = frame(&mut s, &lines(&["a\nb", "c\r\nd"]), 20);
         assert_eq!(f, "\x1b[?7la\x1b[K\nb\x1b[K\nc\x1b[K\nd\x1b[K\n\x1b[J\x1b[?7h");
         assert_eq!(s.drawn, 4);
-        // and only the rows that fit are drawn
+        // and only the rows that fit get drawn
         frame(&mut s, &lines(&["1\n2\n3"]), 2);
         assert_eq!(s.drawn, 2);
     }
@@ -420,7 +420,7 @@ mod tests {
         assert!(!prints_last_frame(Mode::Json, false));
         assert!(!prints_last_frame(Mode::Quiet, true));
         assert!(!prints_last_frame(Mode::Headless, true));
-        // a terminal keeps it by drawing it, not by printing it again
+        // on a terminal the last frame stays on screen, so it isn't printed again
         assert!(!prints_last_frame(Mode::Draw, true));
     }
 
@@ -486,7 +486,7 @@ mod tests {
                 panic!("poison the region");
             })
             .join();
-            // held for a moment while abandon_all waits its turn
+            // hold the lock briefly so abandon_all has to wait for it
             let held = busy.state.clone();
             let (tx, rx) = std::sync::mpsc::channel();
             let holder = std::thread::spawn(move || {

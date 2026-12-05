@@ -168,11 +168,11 @@ impl Help {
         }
         crate::style::theme();
         let settled = self.render(&|_| 1.0, None);
-        // redrawing in place only works for what fits on screen: help taller than that
-        // animates its top and prints the rest underneath once it's settled
+        // we can only redraw what fits on screen, so taller help animates the top part and
+        // prints the rest underneath once it settles
         let room = term::height().saturating_sub(1).max(1).min(settled.len());
         let rows = room;
-        // later lines follow quickly, so long help doesn't take long to arrive
+        // shrink the stagger for long help so it doesn't take ages to appear
         let stagger = (0.9 / rows as f32).min(0.035);
         let fade = 0.24;
         let reveal = |t: f32| move |i: usize| ease((t - 0.12 - i as f32 * stagger) / fade);
@@ -220,8 +220,8 @@ impl Help {
     /// The help with line `i` revealed `shown(i)` of the way (0..=1). `anim` is the time into
     /// the entrance and since everything arrived, while it's playing.
     fn render(&self, shown: &dyn Fn(usize) -> f32, anim: Option<(f32, f32)>) -> Vec<String> {
-        // prose keeps a readable measure; rows use the whole terminal, so they only wrap when
-        // they don't fit
+        // prose wraps at a readable width; table rows use the full terminal and only wrap when
+        // they have to
         let width = content_width();
         let rows_width = term::width().saturating_sub(2).max(width);
         let mut lines: Vec<String> = Vec::new();
@@ -250,7 +250,7 @@ impl Help {
                     let m = pop(since as f64).map_or_else(|| paint(ROSE, "✦"), |l| l.to_string());
                     (format!(" {m} "), bold(&paint(ROSE, &self.name)))
                 }
-                // the settled mark blinks, which the terminal keeps doing after the program exits
+                // the settled mark uses the terminal's blink attribute, so it keeps blinking after we exit
                 None => (
                     format!(" {} ", blink(&paint(ROSE, "✦"))),
                     bold(&paint(tint(ROSE), &self.name)),
@@ -323,7 +323,7 @@ impl Help {
                         let desc = text::wrap(right, desc_w);
                         let hang = " ".repeat(4 + left_w + 2);
                         if lw > left_w {
-                            // too wide to sit beside its description
+                            // too wide to fit beside its description, so it gets its own line
                             push(&|tint, _| format!("    {}", colour_args(left, tint)));
                             for d in &desc {
                                 push(&|tint, _| format!("{hang}{}", paint(tint(SOFT), d)));
@@ -495,7 +495,7 @@ mod tests {
             out.contains("\x1b[") && out.contains("F") && out.contains("run it"),
             "{out:?}"
         );
-        // taller than the screen: the rest is printed under the part that animated
+        // taller than the screen: the rest is printed below the animated part
         let tall = (0..crate::term::height() + 4).fold(Help::new("app", "x"), |h, i| h.item(format!("i{i}"), "x"));
         let out = capture(|| with_terminal(true, || tall.animate()));
         assert!(out.contains(&format!("i{}", crate::term::height() + 3)), "{out:?}");

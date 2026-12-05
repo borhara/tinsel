@@ -99,7 +99,7 @@ pub fn wrapped(src: &str, width: usize) -> Block {
             let mut table = Table::new(headers);
             let mut j = i + 2;
             while j < lines.len() && lines[j].trim().starts_with('|') {
-                // cells past the header's are dropped, as GFM has it
+                // cells beyond the header's count are dropped, as in GFM
                 let mut row = cells(lines[j]);
                 row.truncate(n);
                 table = table.row(row);
@@ -127,9 +127,9 @@ pub fn wrapped(src: &str, width: usize) -> Block {
         // lists
         if list_item(line).is_some() {
             gap(&mut out);
-            // each item's lead and text, so a continuation line can join the item above it
+            // each item's marker and text, so a continuation line can join the item above
             let mut items: Vec<(String, String)> = Vec::new();
-            // the number each level is up to, or None where a level's list is bullets
+            // the current number at each nesting level, or None for a bulleted level
             let mut numbers: Vec<Option<u64>> = Vec::new();
             while i < lines.len() {
                 let Some((level, marker, rest)) = list_item(lines[i]) else {
@@ -152,7 +152,7 @@ pub fn wrapped(src: &str, width: usize) -> Block {
                         paint(ROSE, if level == 0 { "•" } else { "◦" })
                     }
                     Marker::Number(start) => {
-                        // a list counts on from the number it starts at
+                        // a numbered list counts up from its first number
                         let number = numbers[level].map_or(start, |n| n + 1);
                         numbers[level] = Some(number);
                         paint(BLUSH, &format!("{number}."))
@@ -235,14 +235,14 @@ fn split_row(line: &str) -> Vec<String> {
     let t = t.strip_prefix('|').unwrap_or(t);
     let chars: Vec<char> = t.chars().collect();
     let mut cells = vec![String::new()];
-    // whether the row ended on a pipe, which closes the last cell rather than opening one
+    // whether the row ended with a pipe, which closes the last cell instead of opening a new one
     let mut closed = false;
     let mut i = 0;
     while i < chars.len() {
         let cell = cells.last_mut().expect("there's always a cell");
         closed = false;
         match chars[i] {
-            // an escape is kept for the inline markup to take out
+            // keep the backslash; inline parsing removes it later
             '\\' if i + 1 < chars.len() => {
                 cell.push('\\');
                 cell.push(chars[i + 1]);
@@ -312,7 +312,7 @@ fn words(src: &str, base: Rgb) -> Vec<Word> {
         };
         let starts_with_space = piece.starts_with(char::is_whitespace);
         for (n, w) in piece.split_whitespace().enumerate() {
-            // carry on the last word, as in **bold**ly
+            // continue the previous word, as in **bold**ly
             if let Some(last) = out.last_mut().filter(|_| n == 0 && joined && !starts_with_space) {
                 last.plain += w;
                 last.painted += &paint_word(w);
@@ -331,8 +331,8 @@ fn words(src: &str, base: Rgb) -> Vec<Word> {
 /// Split inline markup into runs of text with one style each, plus a link target.
 fn spans(src: &str) -> Vec<(String, Style, Option<String>)> {
     let chars: Vec<char> = src.chars().collect();
-    // where each closing bracket, paren and backtick next comes, worked out once so that
-    // looking for one is quick however many openers go unclosed
+    // precompute where the next closing bracket, paren and backtick is, so lookups stay
+    // fast however many openers are left unclosed
     let next = |want: char| {
         let mut at = vec![None; chars.len() + 1];
         for k in (0..chars.len()).rev() {
@@ -461,7 +461,7 @@ fn wrap(words: &[Word], width: usize, first: &str, rest: &str) -> Block {
     for w in words {
         let wlen = text::width(&w.plain);
         if wlen > width {
-            // a word wider than the room is broken, its colours carried across each break
+            // break a word wider than the line, carrying its colours across each break
             if used > 0 {
                 out.push(std::mem::replace(&mut line, rest.to_string()));
             }
@@ -588,7 +588,7 @@ mod tests {
     fn inline_markup_is_styled_and_taken_out() {
         let out = plain(r"*it* and **bold**ly, \*not\*, `open, [label](https://x.y), [just brackets] and [half](open");
         assert_eq!(
-            // however wide the terminal, so wherever it wraps
+            // whatever the terminal width, so wherever it wraps
             out.split_whitespace().collect::<Vec<_>>().join(" "),
             "it and boldly, *not*, `open, label, [just brackets] and [half](open"
         );
@@ -620,12 +620,12 @@ mod tests {
 
     #[test]
     fn unclosed_marks_stay_quick() {
-        // each of these used to look along the rest of the line from every mark
+        // each of these used to rescan the rest of the line from every mark (quadratic)
         for unit in ["*a ", "_a ", "**a ", "[a](", "[[", "a`"] {
             let src = unit.repeat(40_000);
             assert!(plain(&src).len() >= src.len() / 2, "{unit}");
         }
-        // no star follows text, so none of them is emphasis
+        // no star is followed by text, so none of them is emphasis
         assert_eq!(plain(&"*a ".repeat(40_000)).matches('*').count(), 40_000);
         assert_eq!(
             plain(&format!("{}b*", "*a ".repeat(40_000))).matches('*').count(),

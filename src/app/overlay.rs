@@ -135,7 +135,7 @@ impl<'a> Modal<'a> {
             .size
             .or_else(|| self.body.size())
             .unwrap_or((screen.width / 2, screen.height / 2));
-        // a little of what's behind stays showing around it, where there's room
+        // leave a margin of the background showing around it, where there's room
         let widest = if screen.width > 8 {
             screen.width - 4
         } else {
@@ -272,15 +272,15 @@ impl Widget for Toasts {
         // newest at the bottom, older ones stacked above until there's no more room
         for toast in self.shown.iter().rev() {
             if now < toast.at {
-                // pushed for later: it comes in then
+                // scheduled for later, so ask for a redraw then
                 frame.redraw_at(toast.at);
                 continue;
             }
             if now - toast.at >= self.life {
                 continue;
             }
-            // sliding in or out is motion; in between, only the line along its foot moves,
-            // which can rest while nobody is looking, but it still goes on time
+            // sliding in or out counts as motion; in between only the countdown line moves,
+            // which is ambient (it can pause while unfocused) but still expires on time
             let leaving = toast.at + self.life - f64::from(SLIDE);
             if now - toast.at < f64::from(SLIDE) || now >= leaving {
                 frame.animate();
@@ -288,7 +288,7 @@ impl Widget for Toasts {
                 frame.animate_fps(COUNTDOWN_FPS);
                 frame.redraw_at(leaving);
             }
-            // small once it's known to be within the toast's life
+            // safe to narrow to f32 now that it's within the toast's lifetime
             let (age, life) = ((now - toast.at) as f32, self.life as f32);
             let (mark, color) = tone_look(toast.tone);
             let inner = widest.saturating_sub(8).max(1);
@@ -302,7 +302,7 @@ impl Widget for Toasts {
             let y = bottom - h;
             bottom = y;
 
-            // slides in from the right, and back out at the end
+            // slide in from the right, and back out at the end
             let ease = |p: f32| 1.0 - (1.0 - p.clamp(0.0, 1.0)).powi(3);
             let shown = ease(age / SLIDE).min(ease((life - age) / SLIDE));
             let hidden = ((1.0 - shown) * (w + 1) as f32).round() as usize;
@@ -316,8 +316,8 @@ impl Widget for Toasts {
             let left = 1.0 - age / life;
             let span = (w - 2) as f32 * left.clamp(0.0, 1.0);
             let run = span.floor() as usize;
-            // the cell where it ends fades between the two, so the line shrinks smoothly rather
-            // than a whole cell at a time
+            // fade the end cell between the two colours so the line shrinks smoothly instead of a
+            // whole cell at a time
             let part = span - run as f32;
             let edge_cell = if run < w - 2 {
                 paint(mix(TRACK, color, part), if part >= 0.5 { "━" } else { "─" })
@@ -342,8 +342,8 @@ impl Widget for Toasts {
                     paint(TRACK, &"─".repeat((w - 2).saturating_sub(run + 1))),
                     paint(edge, "╯")
                 )));
-            // no fill: the rows overwrite what's behind, and a filled border would show as a square
-            // frame around the round corners, since the line runs through the middle of its cells
+            // no fill: the rows already overwrite what's behind, and filling the border cells would
+            // show square corners around the rounded ones, since the line runs through the cell middle
             for (row, line) in rows.enumerate() {
                 frame.print(visible, row, &line);
             }
@@ -361,7 +361,7 @@ mod tests {
         let screen = Rect::new(0, 0, 40, 10);
         assert_eq!(Modal::new("hello").area(screen), Rect::new(17, 4, 5, 1));
         assert_eq!(Modal::new("x").size(100, 3).area(screen), Rect::new(2, 3, 36, 3));
-        // nothing to go on: half the screen
+        // no size hint: use half the screen
         assert_eq!(
             Modal::new(Panel::new("t").body(Unsized)).area(screen),
             Rect::new(10, 2, 20, 5)
@@ -385,7 +385,7 @@ mod tests {
             f.render(f.area(), &toasts);
             f.snapshot().plain()
         };
-        // not in yet, then all the way in, newest at the bottom and long ones wrapped
+        // not visible yet, then fully in, newest at the bottom and long ones wrapped
         assert_eq!(drawn(0.0).trim(), "");
         let settled = drawn(1.0);
         assert!(
@@ -402,7 +402,7 @@ mod tests {
         assert!(!drawn(0.1).contains('╯'));
         assert!(toasts.showing(2.9) && !toasts.showing(3.0));
         assert_eq!(drawn(3.5).trim(), "");
-        // too short a screen for both: the newest wins
+        // screen too short for both: the newest wins
         let mut f = Frame::new(40, 4).at(1.0);
         f.render(f.area(), &toasts);
         assert!(f.snapshot().plain().contains("retrying") && !f.snapshot().plain().contains("connect"));
@@ -431,7 +431,7 @@ mod tests {
         f.render(f.area(), Modal::new(Panel::new("sure?").body("y / n")));
         let shown = f.snapshot().plain();
         let rows: Vec<&str> = shown.lines().collect();
-        // the rows below and beside the dialog read just as they did
+        // the rows below and beside the dialog are unchanged
         assert_eq!(rows[5], "api ok web ok db ok!", "{shown}");
         assert!(rows[3].ends_with("│ ok!"), "{shown}");
     }
@@ -474,13 +474,13 @@ mod tests {
             let placed = Modal::new(Panel::new("x")).at(Rect::new(1, 1, 10, 4));
             let (inner, _) = drawn(&placed, 0.0);
             assert_eq!(inner, Rect::new(3, 2, 6, 2));
-            // left as it was behind, or faded back
+            // what's behind is left alone, or faded
             let kept = plain(Modal::new("hi").at(Rect::new(0, 0, 4, 1)).dim(false));
             let faded = plain(Modal::new("hi").at(Rect::new(0, 0, 4, 1)));
             assert_ne!(kept, faded);
             let filled = plain(Modal::new("hi").at(Rect::new(0, 0, 4, 1)).background(Rgb(9, 8, 7)));
             assert!(filled.contains("background:#090807"), "{filled}");
-            // rising in, it's lower down and what's behind is only partly faded
+            // while animating in, it sits lower and the background is only partly faded
             let opening = Modal::new(Panel::new("x")).at(Rect::new(1, 1, 10, 4)).opened(1.0);
             let (rising, partly) = drawn(&opening, 1.02);
             let (settled, fully) = drawn(&opening, 2.0);

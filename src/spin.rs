@@ -55,7 +55,7 @@ impl Ticker {
                 {
                     let s = lock(&state);
                     if s.paused == 0 && !s.abandoned {
-                        // kept to one row: a line break in the label would scroll a line a frame
+                        // keep it to one row: a newline in the label would scroll the screen every frame
                         let line = frame(t0.elapsed().as_secs_f64());
                         output::write(&format!("\r{}\x1b[K", one_row(&line)));
                     }
@@ -124,7 +124,7 @@ impl display::Shown for Mutex<LineState> {
             s.logs.extend(lines.iter().map(|l| l.to_string()));
             return true;
         }
-        // wrapping is back on for the lines, which may be long; the next frame goes below them
+        // turn autowrap back on for these lines, which may be long; the next frame goes below them
         let text: String = lines.iter().map(|l| format!("\r\x1b[K{l}\n")).collect();
         output::write(&format!("\x1b[?7h{text}\x1b[?7l"));
         true
@@ -404,7 +404,7 @@ impl Progress {
             return;
         }
         let took = self.start.elapsed();
-        // finished without an update still ends on its line
+        // finishing without any update still prints its final line
         self.show();
         let label = one_row(&self.label);
         if let Some(t) = lock(&self.ticker).as_mut() {
@@ -459,7 +459,7 @@ impl Ended {
 
 impl Drop for Progress {
     fn drop(&mut self) {
-        // dropped short of its total (an early return), or by a panic, it doesn't claim success
+        // dropped before reaching its total (early return or panic): don't show it as done
         let short = {
             let c = lock(&self.counts);
             c.total.is_some_and(|total| c.done < total)
@@ -540,7 +540,7 @@ impl<I: Iterator> Iterator for WithProgress<I> {
     type Item = I::Item;
 
     fn next(&mut self) -> Option<I::Item> {
-        // shown from the first look for an item, at 0, rather than once one has been through
+        // show the bar at 0 on the first next(), not after the first item
         if let Some(bar) = &self.bar {
             bar.show();
         }
@@ -551,8 +551,8 @@ impl<I: Iterator> Iterator for WithProgress<I> {
                     bar.inc(1);
                 }
             }
-            // finished as soon as it runs out, not whenever the loop's iterator is dropped, and
-            // done, even if the iterator gave fewer items than it said it would
+            // finish as soon as the iterator runs out rather than when it's dropped, and count it
+            // as done even if it yielded fewer items than its size hint said
             None => {
                 if let Some(bar) = self.bar.take() {
                     bar.finish();
@@ -737,7 +737,7 @@ mod tests {
                 p.finish();
             })
         });
-        // every frame in bytes, the first included
+        // every frame's size in bytes, including the first
         let frames = out.split('\r').filter(|f| f.contains("p-lazy") && f.contains('%'));
         assert!(frames.clone().count() > 0, "{out:?}");
         assert!(frames.clone().all(|f| f.contains("100 B / 100 B")), "{out:?}");

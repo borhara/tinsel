@@ -86,7 +86,7 @@ fn dates_are_always_real_and_the_calendar_never_panics() {
         Date::new(2024, 2, 29).map(|d| (d.year(), d.month(), d.day())),
         Some((2024, 2, 29))
     );
-    // at the ends of the years an i32 holds, moving stays put rather than overflowing
+    // at the limits of i32 years, moving stays put instead of overflowing
     let last = Date::new(i32::MAX, 12, 31).unwrap();
     assert_eq!(last.add_months(1), last);
     assert_eq!(last.add_months(i32::MAX), last);
@@ -152,7 +152,7 @@ fn alt_keys_move_by_words_rather_than_giving_up() {
     assert_eq!(keys_of(b"\x1bbx"), [Key::WordLeft, Key::Char('x')]);
     assert_eq!(keys_of(b"\x1bf\x1b\x7f"), [Key::WordRight, Key::Ctrl('w')]);
     assert_eq!(keys_of(b"\x1bzq"), [Key::Other, Key::Char('q')]);
-    // with modifiers, read to the end of the sequence and no further
+    // with modifiers, the whole sequence is consumed and nothing after it
     assert_eq!(keys_of(b"\x1b[1;5Ca"), [Key::WordRight, Key::Char('a')]);
     assert_eq!(keys_of(b"\x1b[1;3D\x1b[1;2A"), [Key::WordLeft, Key::Up]);
     assert_eq!(keys_of(b"\x1b[3;5~b"), [Key::Delete, Key::Char('b')]);
@@ -202,7 +202,7 @@ fn a_paste_never_answers_a_question() {
     let mut ui = Ui::script(&paste("a a", &[Key::Enter]));
     let none: Vec<usize> = MultiSelect::new("Parts").options(["a", "b"]).run(&mut ui).unwrap();
     assert!(none.is_empty());
-    // a list long enough to filter takes it as a filter
+    // in a list long enough to filter, the paste becomes the filter
     let many: Vec<String> = (0..20).map(|i| format!("region-{i}")).collect();
     let mut ui = Ui::script(&paste("region-17", &[Key::Enter]));
     assert_eq!(Select::new("Region").options(many.clone()).run(&mut ui).unwrap(), 17);
@@ -211,7 +211,7 @@ fn a_paste_never_answers_a_question() {
         Dropdown::new("Version").options(["one", "two"]).run(&mut ui).unwrap(),
         "one"
     );
-    // and an answer typed in takes it as text
+    // and a text answer takes it as text
     let mut ui = Ui::script(&paste("y j a\n", &[Key::Enter]));
     assert_eq!(Input::new("Text").run(&mut ui).unwrap(), "y j a");
 }
@@ -242,11 +242,11 @@ fn right_answers_like_enter() {
     assert_eq!(env.run(&mut Ui::script(&[Key::Down, Key::Right])).unwrap(), 1);
     let parts = MultiSelect::new("Parts").options(["a", "b"]);
     assert_eq!(parts.run(&mut Ui::script(&[Key::Space, Key::Right])).unwrap(), [0]);
-    // in typed text → moves first, and answers only from the end of the line
+    // in typed text → moves the cursor first, and only submits from the end of the line
     let mut keys = typed("v2");
     keys.extend([Key::Home, Key::Right, Key::Char('.'), Key::Right, Key::Right]);
     assert_eq!(Input::new("Version").run(&mut Ui::script(&keys)).unwrap(), "v.2");
-    // with a suggestion showing, → takes it, and the next → answers
+    // with a suggestion showing, → accepts it, and the next → submits
     let region = Input::new("Region").suggestions(["eu-west-1"]);
     let mut keys = typed("eu");
     keys.extend([Key::Right, Key::Right]);
@@ -261,7 +261,7 @@ fn initial_text_can_be_taken_or_edited() {
     assert_eq!(ui.shown(), ["  ●  Name  api"]);
     let keys = [Key::Backspace, Key::Char('p'), Key::Enter];
     assert_eq!(name.run(&mut Ui::script(&keys)).unwrap(), "app");
-    // cleared, the default is the answer as usual
+    // after clearing the text, Enter takes the default as usual
     assert_eq!(name.run(&mut Ui::script(&[Key::Ctrl('u'), Key::Enter])).unwrap(), "web");
 }
 
@@ -315,7 +315,7 @@ fn select_moves_and_wraps() {
 #[test]
 fn esc_clears_the_filter_before_cancelling() {
     let mut keys = typed("ho");
-    // the cursor stays on what it was on
+    // the cursor stays on the same option
     keys.extend([Key::Esc, Key::Down, Key::Enter]);
     assert_eq!(run_select("Pick", &LONG, &mut Ui::script(&keys)).unwrap(), 5);
     let mut ui = Ui::script(&typed("ho"));
@@ -383,7 +383,7 @@ fn lenient_confirm_takes_anything_starting_with_y_as_yes() {
     // an empty line still takes the default
     assert!(yes_or_no("", true, true).unwrap());
     assert!(!yes_or_no("  ", false, true).unwrap());
-    // and the keys at a terminal are the same
+    // and keys at a terminal behave the same way
     let go = Confirm::new("Go?").default(true).lenient();
     assert!(!go.run(&mut Ui::script(&[Key::Char('q'), Key::Char('n')])).unwrap());
 }
@@ -603,7 +603,7 @@ fn dropdowns_filter_and_take_typed_answers() {
     let _ = tags().run(&mut ui);
     assert_eq!(ui.shown()[0], "  ?  Version  1.1▏  5 of 14");
 
-    // a typed answer is only offered when asked for
+    // a custom typed answer is only offered when enabled
     let mut keys = typed("v2.0.0");
     keys.push(Key::Enter);
     assert!(tags().run(&mut Ui::script(&keys)).is_err());
@@ -638,7 +638,7 @@ fn dropdowns_filter_and_take_typed_answers() {
 fn without_a_terminal_lists_answer_with_their_default() {
     assert!(matches!(services().unasked(), Err(Error::NotATerminal)));
     assert_eq!(services().selected(2).unasked().unwrap(), 2);
-    // a default that can't be picked is no answer
+    // a disabled default isn't an answer
     assert!(matches!(services().selected(1).unasked(), Err(Error::NotATerminal)));
     let picky = services().selected(2).validate(|_| Err("no".into()));
     assert!(matches!(picky.unasked(), Err(Error::Invalid(_))));
@@ -755,7 +755,7 @@ fn a_frame_counts_the_rows_a_long_line_wraps_onto() {
     assert_eq!(drawn, 3);
     let (s, _) = frame(drawn, &[long], 40, 24);
     assert!(s.starts_with("\x1b[3F"), "{s:?}");
-    // exactly the width still takes one row
+    // a line exactly as wide as the terminal still takes one row
     assert_eq!(frame(0, &["y".repeat(40)], 40, 24).1, 1);
 }
 
@@ -788,7 +788,7 @@ fn passwords_show_dots() {
     let mut ui = Ui::script(&[Key::Char('a'), Key::Left]);
     let _ = Input::new("Password").password().run(&mut ui);
     assert_eq!(ui.shown(), ["  ?  Password  ▏•"]);
-    // a default is dots too, as many whatever its length, and Enter still takes it
+    // the default shows as the same fixed dots, and Enter still takes it
     let mut ui = Ui::script(&[Key::Enter]);
     let secret = Input::new("Password").password().default("hunter2");
     assert_eq!(secret.run(&mut ui).unwrap(), "hunter2");
@@ -808,7 +808,7 @@ fn passwords_stay_secret() {
     assert!(!shown.contains("hunter2") && !shown.contains("swordfish"), "{shown}");
     let plain = format!("{:?}", Input::new("Name").default("api"));
     assert!(plain.contains("api"), "{plain}");
-    // never read from a pipe, but a script can still answer
+    // secrets are never read from a pipe, but a script can still answer
     let piped = crate::output::with_terminal(false, || Input::new("Token").password().ask());
     assert!(matches!(piped, Err(Error::NotATerminal)));
     assert!(matches!(
@@ -962,7 +962,7 @@ fn asking_without_a_terminal_or_options() {
         Select::new("q").disabled("a", "no").ask(),
         Err(Error::NoOptions)
     ));
-    // nothing to choose from is an answer, unless none isn't allowed
+    // with nothing to choose from the answer is empty, unless empty isn't allowed
     assert!(MultiSelect::new("q").ask().unwrap().is_empty());
     let at_least_one = MultiSelect::new("q").validate(|p| if p.is_empty() { Err("pick one".into()) } else { Ok(()) });
     assert!(matches!(at_least_one.ask(), Err(Error::NoOptions)));
@@ -1006,7 +1006,7 @@ fn dates_are_picked_on_a_calendar() {
     assert_eq!(date("When", Some(start)).unwrap(), Date::today());
     let _cancel = crate::prompt::script([K::Esc]);
     assert!(matches!(date("When", None), Err(Error::Cancelled)));
-    // a month that ends on a Sunday has no part-week left over
+    // a month ending on a Sunday has no partial week at the end
     let may = calendar(Date::new(2026, 5, 31).unwrap(), Date::new(2026, 5, 1).unwrap());
     assert!(may.last().unwrap().contains("31"));
 }
@@ -1037,8 +1037,8 @@ fn the_editor_writes_the_answer() {
     assert!(matches!(edit("Notes", "", "/nonexistent/editor"), Err(Error::Io(_))));
     let deletes = tool("deletes", r#"rm "$1""#);
     assert!(matches!(edit("Notes", "", &deletes), Err(Error::Io(_))));
-    // an editor with a space in its path, quoted, with arguments of its own; the file is new,
-    // only ours to read, and gone afterwards
+    // a quoted editor path with a space in it, plus arguments; the temp file is new,
+    // readable only by us, and deleted afterwards
     let seen = dir.join("seen");
     let spaced = tool(
         "my editor",

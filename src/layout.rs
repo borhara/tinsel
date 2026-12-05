@@ -114,7 +114,7 @@ pub fn columns(items: &[&str]) -> Block {
 pub fn diff(old: &str, new: &str) -> Block {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
-    // lines are compared over and over, so each is numbered once and the numbers compared
+    // lines get compared many times, so intern each one as a number and compare those
     let mut ids = std::collections::HashMap::new();
     let mut numbered: Vec<usize> = a
         .iter()
@@ -132,7 +132,7 @@ pub fn diff(old: &str, new: &str) -> Block {
     let removed = |line: &str| format!("  {}  {}", paint(RED, "-"), paint(RED, line));
     let added = |line: &str| format!("  {}  {}", paint(SAGE, "+"), paint(SAGE, line));
     let (mut i, mut j, mut out) = (0, 0, Block::new());
-    // between kept lines, removals come first, so a changed line reads "- old" then "+ new"
+    // between unchanged lines, removals come first so a change reads "- old" then "+ new"
     for (x, y) in kept.into_iter().chain([(a.len(), b.len())]) {
         a[i..x].iter().for_each(|l| out.push(removed(l)));
         b[j..y].iter().for_each(|l| out.push(added(l)));
@@ -169,8 +169,8 @@ fn middle_snake<T: PartialEq>(a: &[T], b: &[T]) -> (usize, usize, usize, usize) 
     let (n, m) = (a.len() as isize, b.len() as isize);
     let delta = n - m;
     let off = n + m + 1;
-    // the furthest x reached on each diagonal k = x - y, from the start and (counting
-    // back) from the end
+    // the furthest x reached on each diagonal k = x - y, searching forward from the start
+    // and backward from the end
     let mut fwd = vec![0isize; 2 * off as usize + 1];
     let mut back = vec![0isize; 2 * off as usize + 1];
     let at = |k: isize| (off + k) as usize;
@@ -267,7 +267,7 @@ impl Code {
     pub fn around(file: &str, line: usize, context: usize) -> Self {
         let line = line.max(1);
         let first = line.saturating_sub(context).max(1);
-        // saturating, so a huge line or context takes the rest of the file rather than overflowing
+        // saturate so a huge line number or context means "to the end" instead of overflowing
         let count = line.saturating_add(context).saturating_add(1).saturating_sub(first);
         let excerpt: Vec<&str> = file.lines().skip(first - 1).take(count).collect();
         Code::new(excerpt.join("\n")).first_line(first).highlight_line(line)
@@ -355,7 +355,7 @@ impl Code {
             ));
         }
         for (i, raw) in self.src.lines().enumerate() {
-            // tabs are drawn as the spaces they reach, so carets below line up with them
+            // expand tabs so the carets underneath line up
             let line = &text::expand_tabs(raw);
             let n = self.first_line + i;
             let num = if self.numbers {
@@ -379,13 +379,13 @@ impl Code {
                 self.paint_line(line, true)
             ));
             if let Some((col, len, label)) = &self.caret {
-                // measured in columns, so wide characters before the carets keep them in place
-                // columns count from the source's characters, a tab as one
+                // measure in display columns so wide characters before the carets don't shift them;
+                // the caret column counts source characters, with a tab as one
                 let before: String = raw.chars().take(col - 1).collect();
                 let end = (col - 1).saturating_add(*len);
                 let through: String = raw.chars().take(end).collect();
                 let (before, through) = (text::expand_tabs(&before), text::expand_tabs(&through));
-                // past the end of the line, a character is taken as one column
+                // past the end of the line, each character counts as one column
                 let short = end.saturating_sub(raw.chars().count().max(col - 1));
                 let carets = text::width(&through) - text::width(&before) + short;
                 let label = if label.is_empty() {
@@ -500,13 +500,13 @@ mod tests {
             linked.starts_with("\x1b]8;;https://x%1B\\%1B]0;PWNED%07%1B[2J%C2%9B\x1b\\"),
             "{linked:?}"
         );
-        // only the link's own two sequences are OSC, and the rest are colours
+        // only the link's two sequences are OSC; the rest are colours
         assert_eq!(linked.matches("\x1b]").count(), 2, "{linked:?}");
         assert!(!linked.contains('\x07') && !linked.contains('\r'), "{linked:?}");
         assert_eq!(text::strip_ansi(&linked), "docs");
         let plain = crate::style::with_color_mode(ColorMode::None, || link(label, url));
         assert_eq!(plain, "docs");
-        // a label's own colours are kept
+        // a styled label keeps its colours
         let styled = crate::style::with_color_mode(ColorMode::TrueColor, || {
             let label = crate::style::bold("site");
             (link(&label, "https://x.y"), label)
@@ -530,7 +530,7 @@ mod tests {
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "  1 ›         x = 1");
         assert_eq!(lines[1], "    │         ^");
-        // a tab under the carets is as wide as the spaces it reaches
+        // a tab before the carets counts as the spaces it expands to
         let out = Code::new("a\tb").highlight_line(1).caret(2, 1, "").lines().plain();
         assert!(out.ends_with("│  ^^^^^^^"), "{out}");
     }
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn diffs_match_the_longest_common_run_of_lines() {
-        // a small generator, so the check covers many shapes of edit
+        // a tiny PRNG, so the check covers lots of different edits
         let mut seed = 7u32;
         let mut next = move || {
             seed ^= seed << 13;
@@ -595,7 +595,7 @@ mod tests {
                 kept.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1),
                 "{a:?} {b:?}"
             );
-            // the longest common subsequence, the slow way
+            // longest common subsequence, the slow obvious way
             let mut lcs = vec![vec![0; b.len() + 1]; a.len() + 1];
             for i in (0..a.len()).rev() {
                 for j in (0..b.len()).rev() {

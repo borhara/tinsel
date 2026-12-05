@@ -29,7 +29,7 @@ thread_local! {
     static SCOPED_AMBIGUOUS: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-// set in code: 0 = not, then 1 + the choice
+// set in code: 0 = not set, otherwise 1 + the choice
 static GLYPHS_CHOSEN: AtomicU8 = AtomicU8::new(0);
 static AMBIGUOUS_CHOSEN: AtomicU8 = AtomicU8::new(0);
 static GLYPHS_FOUND: OnceLock<(Glyphs, String)> = OnceLock::new();
@@ -180,7 +180,7 @@ pub(crate) fn ascii_for(c: char) -> Option<char> {
         '␣' => '_',
         '⊘' => '0',
         '“' | '”' => '"',
-        // the arc spinner and the braille one go round as | / - \
+        // the arc and braille spinners map onto | / - \
         '◜' | '◞' | '⣽' | '⣟' => '/',
         '◝' | '◟' | '⢿' | '⣷' => '\\',
         '◠' | '◡' | '⣻' | '⣯' => '-',
@@ -207,7 +207,7 @@ impl<W: std::io::Write> std::io::Write for Glyphed<W> {
                 self.0.write_all(for_terminal(s).as_bytes())?;
                 Ok(buf.len())
             }
-            // a character cut in two between writes can't be read, so goes as it is
+            // a UTF-8 character split across writes can't be decoded, so pass it through unchanged
             _ => self.0.write(buf),
         }
     }
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(ascii, "+-+|*.:#+>|");
         assert_eq!(crate::text::width(&ascii), crate::text::width(drawn), "nothing moves");
         assert_eq!(with_glyphs(Glyphs::Unicode, || for_terminal(drawn).into_owned()), drawn);
-        // letters, wide characters and escapes are left alone; symbols are swapped wherever they are
+        // letters, wide characters and escapes are untouched; symbols are replaced anywhere
         assert_eq!(
             with_glyphs(Glyphs::Ascii, || for_terminal("“Résumé” – 5×3 → done…").into_owned()),
             "\"Résumé\" - 5x3 > done."

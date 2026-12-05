@@ -7,13 +7,13 @@
 
 /// How `c` is drawn filling its cell, or `None` if the font should draw it.
 pub(super) enum Shape {
-    // background layers, each a solid rectangle placed and sized in the cell
+    // CSS background layers, each a solid rectangle positioned and sized within the cell
     Css(String),
-    // SVG inside a 1 by 1 box
+    // SVG in a 1×1 viewBox
     Svg(String),
 }
 
-// stroke widths in CSS pixels, the same whatever size the cell is drawn at
+// stroke widths in CSS pixels, independent of the cell size
 const LIGHT: f32 = 1.2;
 const HEAVY: f32 = 2.4;
 
@@ -24,7 +24,7 @@ pub(super) fn shape(c: char) -> Option<Shape> {
     const U: u8 = 4;
     const D: u8 = 8;
     let lines = |ends: u8, w: f32| {
-        // a half line reaches half its width past the middle, so a corner has no notch
+        // half lines extend half a stroke past the centre, so corners don't get a notch
         let half = format!("calc(50% + {}px)", w / 2.0);
         let mut layers = Vec::new();
         match ends & (L | R) {
@@ -84,7 +84,7 @@ pub(super) fn shape(c: char) -> Option<Shape> {
         '▓' => shade(75),
         '┄' => Shape::Svg(stroke("M0 .5H1", "stroke-dasharray=\"0.18 0.155\" ")),
         '┈' => Shape::Svg(stroke("M0 .5H1", "stroke-dasharray=\"0.13 0.12\" ")),
-        // rounded corners curve from one edge's middle to the other's
+        // rounded corners curve from the middle of one edge to the middle of the other
         '╭' => Shape::Svg(stroke("M1 .5Q.5 .5 .5 1", "")),
         '╮' => Shape::Svg(stroke("M0 .5Q.5 .5 .5 1", "")),
         '╰' => Shape::Svg(stroke("M.5 0Q.5 .5 1 .5", "")),

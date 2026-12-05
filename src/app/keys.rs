@@ -78,7 +78,7 @@ impl Keys {
             let mut buf = [0u8; 256];
             let n = self.keyboard.read(&mut buf)?;
             self.decoder.push(&buf[..n]);
-            // a pause ends whatever was half read, such as a lone Esc
+            // a pause in input completes whatever was half read, such as a lone Esc
             if n == 0 {
                 if let Some(key) = self.take(true) {
                     return Ok(Some(key));

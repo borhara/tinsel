@@ -243,7 +243,7 @@ fn parse(raw: impl IntoIterator<Item = String>) -> Args {
             _ if inline.is_some() => usage_error(&format!("{flag} doesn't take a value")),
             "--stderr" => tinsel::set_target(Target::Stderr),
             "--json" => tinsel::set_output(Output::Json),
-            // --json wins over --quiet whichever comes first
+            // --json beats --quiet regardless of order
             "--quiet" if tinsel::output() != Output::Json => tinsel::set_output(Output::Quiet),
             "--quiet" => {}
             "--fail" => args.fail = true,
@@ -422,7 +422,7 @@ fn accents_section() {
         ("teal", Accent::Teal),
         ("orange", Accent::Orange),
     ];
-    // colours are decided when a string is painted, so each line is built under its accent
+    // colours are resolved when a string is painted, so build each line with its accent set
     let lines: Vec<String> = accents
         .iter()
         .map(|(name, accent)| {
@@ -788,7 +788,7 @@ fn progress_section() {
     for page in 0..50 {
         crawl.inc(1);
         if page == 30 {
-            // found out how many there are part way through
+            // the total only becomes known partway through
             crawl.set_total(50);
         }
         sleep(Duration::from_millis(30));
@@ -862,7 +862,7 @@ fn states_section() {
     run(&upload, 0.7, &["sending bundle"]);
     upload.fail("connection reset");
     sleep(Duration::from_millis(500));
-    // the same step again, timed afresh
+    // the same step again, with a fresh timing
     run(&upload, 0.9, &["sending bundle"]);
     upload.done();
     approve.wait("waiting for approval");
@@ -1017,7 +1017,7 @@ fn prompts() {
         .default("app.toml")
         .ask()
         .unwrap_or_else(|e| quit(e));
-    // three questions in a row, where ← goes back to the one before
+    // three questions in a row; ← goes back to the previous one
     let services = ["web", "docs", "api", "worker"];
     let (mut service, mut restart, mut version) = (0, Vec::new(), String::new());
     let mut step = 0;
@@ -1128,7 +1128,7 @@ fn demo(fail: bool, spinner: Spinner, bar: tinsel::BarStyle) {
     ]
     .map(|label| live.step(label));
 
-    // two architectures built side by side, as sub-steps on their own threads
+    // build two architectures in parallel, as sub-steps on separate threads
     let targets = [build.step("linux-arm64"), build.step("linux-x64")];
 
     run(&config, 0.6, &["app.toml", ".env · 4 keys"]);

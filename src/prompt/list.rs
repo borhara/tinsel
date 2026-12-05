@@ -323,7 +323,7 @@ impl<'a> Picker<'a> {
         } else {
             self.cursor.saturating_sub(self.choices.rows)
         };
-        // the nearest option that can be picked, between the cursor and the target
+        // the nearest enabled option between the cursor and the target
         let found = if down {
             (self.cursor..=target).rev().find(|&pos| self.selectable(pos))
         } else {
@@ -341,7 +341,7 @@ impl<'a> Picker<'a> {
             Key::PageDown => self.page(true),
             Key::Char('k') if !self.filterable => self.step(false),
             Key::Char('j') if !self.filterable => self.step(true),
-            // a paste only ever filters: in a short list its letters aren't keys
+            // a paste only ever filters; in a short list its letters aren't treated as keys
             Key::Char(c) | Key::Pasted(c) if self.filterable => self.type_char(c),
             Key::Backspace if self.filterable => {
                 self.filter.pop();
@@ -376,7 +376,7 @@ impl<'a> Picker<'a> {
         let mut rows = Vec::new();
         let mut after = 0;
         for (pos, (i, _)) in self.shown.iter().enumerate() {
-            // only the nearest heading: groups in between have nothing shown
+            // only the nearest heading, since the groups in between have nothing visible
             if let Some(h) = (after..=*i).rev().find(|&h| self.choices.list[h].heading.is_some()) {
                 rows.push(Row::Heading(h));
             }
@@ -479,7 +479,7 @@ impl<'a> Picker<'a> {
                 paint(color, ch.encode_utf8(&mut [0; 4]))
             })
             .collect();
-        // the row under the cursor stands out as it does in app lists
+        // highlight the cursor row the same way app lists do
         if here && base == TEXT {
             s = bold(&s);
         }
@@ -676,7 +676,7 @@ impl<'a> Select<'a> {
                     }
                 }
                 Key::Left if self.choices.back => return Err(ui.back()),
-                // Esc clears a filter first, and only cancels once there's nothing to clear
+                // Esc clears the filter first, and only cancels when there's nothing to clear
                 Key::Esc if !picker.filter.is_empty() => picker.clear_filter(),
                 Key::Esc | Key::Interrupt => return Err(cancel(&mut ui.frame, question)),
                 key => {

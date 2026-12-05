@@ -101,7 +101,7 @@ impl Ink {
 
     /// The colour a terminal shows for this ink, or `None` for its own default.
     fn rgb(self) -> Option<Rgb> {
-        // the 16 named colours as most terminals draw them out of the box
+        // the 16 named colours as most terminals' default palettes draw them
         const NAMED: [(u8, u8, u8); 16] = [
             (0, 0, 0),
             (205, 0, 0),
@@ -279,7 +279,7 @@ impl Style {
                 push_number(out, code);
             }
         }
-        // written straight into `out`: this runs for every change of style on every row sent
+        // write straight into `out`: this runs on every style change of every row we send
         for (ink, layer) in [(self.fg, 38), (self.bg, 48)] {
             if ink != Ink::Default {
                 out.push(';');
@@ -1350,8 +1350,8 @@ impl Frame {
         for y in area.y..area.y + area.height {
             for cell in &mut self.cells[y * self.width + area.x..y * self.width + area.x + area.width] {
                 let s = &mut cell.style;
-                // the default colour fades as tinsel's own text colour; the terminal's palette
-                // colours with DIM, which bold would cancel, so faded text is never bold
+                // fade the default colour by blending tinsel's text colour. Palette colours fade with
+                // SGR 2 (dim), which bold cancels, so faded text drops bold
                 match s.fg {
                     Ink::Default => {
                         let Rgb(r, g, b) = crate::style::shown(crate::style::palette::TEXT);
@@ -1395,7 +1395,7 @@ impl Frame {
             let under = under.intersect(self.area());
             self.fade_by(under, amount);
             if amount >= 0.5 && crate::style::theme() == crate::style::Theme::Light {
-                // redrawn for the light background, near-black becomes a pale grey
+                // on a light background, near-black turns into a pale grey
                 self.tint(under, Rgb(8, 6, 7));
             }
         }
@@ -1533,7 +1533,7 @@ impl Frame {
         let mut whole = true;
         let bytes = text.as_bytes();
         let mut i = 0;
-        // the cell the last character went in, for marks that follow it
+        // the cell of the last character, so combining marks after it can attach to it
         let mut last: Option<usize> = None;
         while i < bytes.len() {
             let b = bytes[i];
@@ -1551,7 +1551,7 @@ impl Frame {
                         }
                         i += 1;
                     }
-                    // OSC (hyperlinks): there's no keeping them in a cell, so they're dropped
+                    // OSC (hyperlinks): cells can't hold them, so drop them
                     Some(b']') => {
                         i += 1;
                         while i < bytes.len() {
@@ -1589,8 +1589,8 @@ impl Frame {
                 (c, char_width(c))
             };
             if w == 0 {
-                // a joiner or an emoji selector would have the terminal draw something wider
-                // than the cells set aside for it, so those are still left out
+                // ZWJ and the emoji variation selector make terminals draw wider than the cells we
+                // reserved, so leave them out
                 if !matches!(c, '\u{200D}' | '\u{FE0F}') {
                     if let Some(at) = last {
                         self.cells[at].mark(c);
@@ -1600,7 +1600,7 @@ impl Frame {
             }
             last = None;
             if *skip > 0 {
-                // half of a wide character scrolled off: the half still showing is a space
+                // a wide character half scrolled off: show a space for the visible half
                 if w > *skip && col < end {
                     let style = self.over(row + col, style);
                     self.put_cell(row, col, Cell::new(' ', style));
@@ -1643,8 +1643,8 @@ impl Frame {
             let left = &mut self.cells[row + col - 1];
             *left = Cell::new(' ', left.style);
         }
-        // even when the new cell is itself a wide character's tail: the old one's tail is one
-        // further on, and would be left without its character
+        // this applies even if the new cell is a wide character's tail: the old character's
+        // tail is one cell further on and would be orphaned
         if char_width(old.ch) == 2 && col + 1 < self.width {
             self.cells[row + col + 1].ch = ' ';
         }
@@ -1752,12 +1752,11 @@ impl Frame {
                 let look = cell.style.look(fg, bg);
                 let mut text = String::new();
                 let mut taken = 1;
-                // a page lays text out in a line, not a grid as a terminal does, so a glyph its
-                // font lacks, borrowed from another font of another width, would push the rest
-                // of the row along: lines and blocks are drawn instead, and anything else past
-                // Latin kept to its cell
+                // browsers lay text out as a line, not a grid, so a fallback glyph from a font with
+                // different widths would shift the rest of the row. Draw box and block characters as
+                // shapes instead, and pin anything beyond Latin to its cell
                 if let Some(shape) = super::glyphs::shape(cell.ch) {
-                    // a line across, or a block, over several cells is drawn once, all along
+                    // a horizontal line or block spanning several cells is drawn as one shape
                     let same = cells[i..]
                         .iter()
                         .take_while(|c| c.ch == cell.ch && c.style.look(fg, bg) == look)
@@ -1775,8 +1774,8 @@ impl Frame {
                     }
                 }
                 i += taken;
-                // a space shows only its background (and underline), so joins any run on the same one
-                // that isn't underlined
+                // a space without underline only shows its background, so it can join any run with
+                // the same background
                 let space = cell.ch == ' ' && look.attrs & UNDERLINE == 0;
                 match runs.last_mut() {
                     Some((last, run))
@@ -1844,7 +1843,7 @@ impl Frame {
             if prev.cells[span.clone()] == self.cells[span.clone()] {
                 continue;
             }
-            // a few changed cells are sent on their own, unless the whole row is shorter
+            // send just the changed cells, unless rewriting the whole row is shorter
             let start = out.buf.len();
             whole.buf.clear();
             whole.style = out.style;
@@ -1891,8 +1890,8 @@ impl Frame {
         }
         out.goto(y, 0, self.inline);
         out.cells(&row[..end], end == row.len());
-        // with wrapping off, a full row leaves the cursor on its last cell, which erasing
-        // to the end of the line would take with it
+        // with autowrap off, a full row leaves the cursor on its last cell, and erasing to
+        // end of line would wipe that cell
         if end < row.len() && !out.cleared {
             out.unshaded();
             out.buf.push_str("\x1b[K");
@@ -2099,8 +2098,8 @@ mod tests {
     #[test]
     fn accents_written_after_their_letter_stay_on_it() {
         let mut f = Frame::new(8, 1);
-        // "café" and "ñ" with the accents as separate characters, then a mark with nothing
-        // before it, and an emoji with its selector and a joiner
+        // "café" and "ñ" with combining accents, a combining mark with nothing before it, and
+        // an emoji with a variation selector and a ZWJ
         let n = f.print(f.area(), 0, "cafe\u{301} n\u{303}\u{301}\u{302}");
         assert_eq!(n, 6);
         assert_eq!(f.snapshot().plain(), "cafe\u{301} n\u{303}\u{301}");
@@ -2110,7 +2109,7 @@ mod tests {
         let mut f = Frame::new(8, 1);
         f.print(f.area(), 0, "\u{301}a\u{2764}\u{FE0F}\u{200D}b");
         assert_eq!(f.snapshot().plain(), "a\u{2764}b");
-        // scrolled off with its letter, and gone when the cell is written over
+        // the mark scrolls off with its letter, and goes when the cell is overwritten
         f.print_from(f.area(), 0, "e\u{301}x", 1);
         assert_eq!(f.snapshot().plain(), "x\u{2764}b");
         let mut f = Frame::new(4, 1);
@@ -2279,8 +2278,8 @@ mod tests {
     fn writes_text_and_blocks_and_drops_what_it_cant_keep() {
         let mut f = Frame::new(8, 3).at(1.5);
         assert_eq!(f.time(), 1.5);
-        // a hyperlink keeps its text, tabs become spaces, other controls go,
-        // and combining marks stay on their letter
+        // hyperlinks keep their text, tabs become spaces, other control characters are
+        // dropped, and combining marks stay on their letter
         let n = f.print(f.area(), 0, "\x1b]8;;https://x.y\x1b\\li\x1b]8;;\x07nk\ta\u{7}e\u{301}");
         assert_eq!((f.row_text(0).as_str(), n), ("link ae\u{301}", 7));
         assert_eq!(f.print(f.area(), 5, "past the bottom"), 0);
@@ -2300,10 +2299,10 @@ mod tests {
         let mut f = Frame::new(6, 2);
         f.print(f.area(), 0, "\x1b[38;2;1;2;3mab日本\x1b[39m");
         assert_eq!(crate::text::strip_ansi(&f.row_text(0)), "ab日本");
-        // a wide character that would straddle the edge is left off
+        // a wide character that would straddle the edge is dropped
         f.print(Rect::new(0, 1, 2, 1), 0, "a日");
         assert_eq!(f.row_text(1), "a");
-        // writing over half of one blanks the other half
+        // overwriting half of a wide character blanks the other half
         f.print(Rect::new(3, 0, 3, 1), 0, "x");
         assert_eq!(crate::text::strip_ansi(&f.row_text(0)), "ab x本");
     }
@@ -2313,7 +2312,7 @@ mod tests {
         let mut f = Frame::new(6, 3);
         f.print_from(f.area(), 0, "\x1b[1mabcdef\x1b[0m", 2);
         assert_eq!(f.row_text(0), "\x1b[0;1mcdef\x1b[0m");
-        // half a wide character scrolled off leaves a space where its other half was
+        // a wide character half scrolled off leaves a space for the visible half
         f.print_from(f.area(), 1, "a日本", 2);
         assert_eq!(f.row_text(1), " 本");
         assert_eq!(f.print_from(f.area(), 3, "gone", 0), 0);
@@ -2543,7 +2542,7 @@ mod tests {
                 })
             })
         };
-        // plain text fades as tinsel's own text colour, towards white on a light background
+        // plain text fades via tinsel's text colour, which is lighter on a light background
         let faded = (dimmed(Theme::Dark), dimmed(Theme::Light));
         assert!(
             matches!(faded, (Ink::Rgb(dark, ..), Ink::Rgb(light, ..)) if light > dark),
@@ -2611,7 +2610,7 @@ mod tests {
         f.hline(0, 2, 5, line);
         f.vline(2, 0, 5, line);
         assert_eq!(f.snapshot().plain(), "╭─┬─╮\n│ │ │\n├─┼─┤\n│ │ │\n╰─┴─╯");
-        // on their own, and off the edge
+        // alone, and past the edge
         let mut f = Frame::new(3, 2);
         f.hline(0, 0, 1, line);
         f.vline(2, 0, 1, line);

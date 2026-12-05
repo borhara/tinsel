@@ -66,7 +66,7 @@ impl Block {
         if crate::output::json() {
             return self.emit();
         }
-        // above a display drawing in place, if there is one, so its next frame keeps them
+        // print above any live display, so its next frame doesn't draw over them
         if crate::display::print_above(&self.lines, false) {
             return;
         }
@@ -114,7 +114,7 @@ impl Block {
         let mut cmd = pager_process(&command);
         cmd.stdin(std::process::Stdio::piped());
         if program.trim_end_matches(['"', '\'']).ends_with("less") && !less_set {
-            // colours, quit if it fits after all, and leave the text on screen afterwards
+            // -R colours, -F quit if it fits on one screen, -X leave the text on screen afterwards
             cmd.env("LESS", "-RFX");
         }
         // less uses Ctrl-C to stop a search; without this it would kill us too
@@ -122,7 +122,7 @@ impl Block {
         let Ok(mut child) = cmd.spawn() else {
             return self.print();
         };
-        // the reader quitting early closes the pipe; that's fine
+        // the user quitting early closes the pipe, which is fine
         let _ = child
             .stdin
             .take()
@@ -275,7 +275,7 @@ mod tests {
         // a pager that reads nothing and quits
         let shown = capture(|| with_terminal(true, || tall.page_with(Some("true".into()), true)));
         assert!(cfg!(windows) || !shown.contains("tall-0"), "{shown}");
-        // a pager that isn't there: printed after all
+        // a missing pager: the text is printed directly instead
         let missing = Some("/nonexistent/less -S".into());
         assert!(capture(|| with_terminal(true, || tall.page_with(missing, false))).contains("tall-0\n"));
     }

@@ -69,7 +69,7 @@ pub extern "C" fn _exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
-// MARK: - The parent's half
+// MARK: - Parent side
 
 #[cfg(unix)]
 unsafe extern "C" {
@@ -152,7 +152,7 @@ impl Terminal {
         let reader = thread::spawn(move || {
             let mut buf = [0u8; 4096];
             let mut answered = 0;
-            // ends once the child and everything it started have closed the terminal
+            // ends once the child and all its descendants have closed the pty
             while let Ok(n @ 1..) = from.read(&mut buf) {
                 let mut seen = log.lock().unwrap();
                 seen.extend_from_slice(&buf[..n]);
@@ -201,7 +201,7 @@ impl Terminal {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            // dropping self on the way out kills it
+            // dropping self kills it if we bail out here
             assert!(Instant::now() < deadline, "the child never finished:\n{}", self.seen());
             thread::sleep(Duration::from_millis(10));
         };
@@ -227,7 +227,7 @@ fn child_command(scenario: &str, env: &[(&str, &str)]) -> Command {
     command
         .args([SCENARIO_TEST, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
         .env(SCENARIO, scenario)
-        // a pseudo-terminal can draw, whatever the runner's own TERM says (dumb on some CI)
+        // the pty supports escapes, whatever the runner's TERM says (dumb on some CI)
         .env("TERM", "xterm-256color")
         .env_remove("NO_COLOR")
         .env_remove("TINSEL_THEME")
@@ -272,34 +272,34 @@ fn on_a_terminal() {
     ];
     let mut t = Terminal::start("terminal", 100, 30, true, &env);
 
-    // keys read one at a time, skipping a click, then a lone Esc, then nothing
+    // keys read one at a time, skipping a mouse click, then a lone Esc, then a timeout
     t.wait_for("[keys]");
     t.type_in("\x1b[<0;5;5Mx");
     thread::sleep(Duration::from_millis(300));
     t.type_in("\x1b");
 
-    // a question answered at the keyboard
+    // a prompt answered from the keyboard
     t.wait_for("Ship it?");
     t.type_in("y");
 
-    // a live display, looked away from and typed at
+    // a live display that loses focus and gets typed into
     t.wait_for("\x1b[?1004h");
     t.type_in("\x1b[Oab\x1b");
     t.wait_for("[focus off]");
 
-    // a page too long for the screen, read and closed
+    // a page taller than the screen, shown in the pager and closed
     t.wait_for("page-line-0");
     t.type_in("q");
 
-    // a full-screen app that hands the terminal back for a moment, then quits
+    // a full-screen app that suspends briefly, then quits
     t.wait_for("app-ready");
     t.type_in("s");
     t.wait_for("app-back");
     t.type_in("q");
 
-    // and one that panics: a worker thread first, which it survives, then its own
+    // and one that panics: first on a worker thread, which it survives, then on its own
     t.wait_for("app-ready");
-    // the worker's message is kept until the app leaves the screen, so it's checked below
+    // the worker's panic message is held until the app exits, so it's checked further down
     t.type_in("w");
     t.type_in("p");
 
@@ -347,7 +347,7 @@ fn ctrl_c_puts_the_terminal_back_and_says_why() {
     t.wait_for("[running]");
     t.type_in("\x03");
     let (status, seen) = t.finish();
-    // ended by Ctrl-C itself, so a shell loop running it stops too
+    // killed by SIGINT itself, so a shell loop running it stops too
     assert_eq!(
         std::os::unix::process::ExitStatusExt::signal(&status),
         Some(2),
@@ -366,7 +366,7 @@ fn ctrl_c_with_nothing_to_say_and_no_terminal_settings_saved() {
     t.wait_for("[running]");
     t.type_in("\x03");
     let (status, seen) = t.finish();
-    // ended by Ctrl-C itself, so a shell loop running it stops too
+    // killed by SIGINT itself, so a shell loop running it stops too
     assert_eq!(
         std::os::unix::process::ExitStatusExt::signal(&status),
         Some(2),
@@ -475,7 +475,7 @@ fn with_answers_piped_in() {
     assert_passed(out.status, &seen);
 }
 
-// MARK: - The child's half
+// MARK: - Child side
 
 mod child {
     use std::time::Duration;
@@ -506,7 +506,7 @@ mod child {
     #[cfg(unix)]
     pub fn terminal() {
         own_terminal();
-        // what the terminal is: its size, colour and background, found by asking it
+        // what we detect about the terminal: size, colour and background
         assert_eq!((crate::terminal_width(), crate::text::content_width()), (100, 76));
         assert_eq!(crate::color_mode(), crate::ColorMode::TrueColor);
         assert_eq!(crate::theme(), crate::Theme::Light);
@@ -522,7 +522,7 @@ mod child {
         assert!(prompt::confirm("Ship it?", false).unwrap());
         assert_eq!(prompt::editor("Notes", "start\n").unwrap(), "start\nedited\n");
 
-        // a display that watches for focus, finishing unseen, so it says so
+        // a display that watches focus, finishing while unfocused, so it notifies
         let live = crate::Live::new("focus", "watched")
             .notify_after(Duration::ZERO)
             .no_history();
@@ -532,14 +532,14 @@ mod child {
         marker("[focus off]");
         step.done();
         live.finish();
-        // what was typed meanwhile was handed back: read it, so it doesn't reach the pager
+        // keys typed meanwhile were pushed back into input; read them so they don't reach the pager
         let mut keys = Keys::open().unwrap();
         let mut typed = Vec::new();
         while let Some(key) = keys.next(Duration::from_millis(400)).unwrap() {
             typed.push(key);
         }
         drop(keys);
-        // and one told to stop watching after it started
+        // and one told to stop watching focus after it started
         let live = crate::Live::new("unwatched", "x").no_history();
         std::thread::sleep(Duration::from_millis(300));
         live.no_focus().finish();
@@ -548,14 +548,14 @@ mod child {
         crate::install_panic_hook();
         let live = crate::Live::new("panicking", "x").no_history().no_focus();
         live.step("Deploy").start();
-        // on a thread named as the main one is, since only a panic there stops the displays
+        // on a thread named "main", since only a panic there stops the displays
         let main = std::thread::Builder::new().name("main".into());
         let caught = main.spawn(|| std::panic::catch_unwind(|| panic!("on purpose")).is_err());
         assert!(caught.unwrap().join().unwrap());
         drop(live);
         let _ = std::panic::take_hook();
 
-        // Ctrl-C left to the program while something draws
+        // Ctrl-C left to the program's own handling while something draws
         crate::set_ctrl_c(crate::CtrlC::Leave);
         crate::spin("left alone", || std::thread::sleep(Duration::from_millis(50)));
         crate::set_ctrl_c(crate::CtrlC::Exit);
@@ -584,7 +584,7 @@ mod child {
         live.step("Wait").start();
         std::thread::sleep(Duration::from_millis(500));
         marker("[running]");
-        // Ctrl-C ends it; if it never comes, finishing normally fails the test
+        // Ctrl-C should kill it; if it doesn't, finishing normally fails the test
         std::thread::sleep(Duration::from_secs(20));
     }
 
@@ -605,7 +605,7 @@ mod child {
         let live = crate::Live::new("forever", "x").no_history();
         live.step("Wait").start();
         marker("[running]");
-        // Ctrl-C ends it; if it never comes, finishing normally fails the test
+        // Ctrl-C should kill it; if it doesn't, finishing normally fails the test
         std::thread::sleep(Duration::from_secs(20));
     }
 
@@ -675,7 +675,7 @@ mod child {
     /// frame rate, each changed in turn.
     pub fn settings() {
         use crate::{ColorMode, Output, Target};
-        // nothing chosen yet: worked out from the environment, which in a test is a pipe
+        // nothing set yet, so it's detected from the environment, which in a test is a pipe
         assert_eq!(crate::color_mode(), ColorMode::None);
         assert_eq!(crate::output(), Output::Pretty);
         assert_eq!(crate::target(), Target::Stdout);
@@ -685,7 +685,7 @@ mod child {
             assert_eq!(crate::output(), out);
         }
 
-        // moving to stderr works the colour mode out again, for that stream
+        // switching to stderr re-detects the colour mode for that stream
         crate::set_target(Target::Stderr);
         crate::set_target(Target::Stderr);
         assert_eq!(crate::target(), Target::Stderr);
@@ -694,13 +694,13 @@ mod child {
         assert!(crate::terminal_width() > 0);
         crate::set_target(Target::Stdout);
 
-        // a mode that was chosen stays chosen when the target moves
+        // an explicitly set mode survives a target change
         crate::set_color_mode(ColorMode::Ansi256);
         crate::set_target(Target::Stderr);
         assert_eq!(crate::color_mode(), ColorMode::Ansi256);
         crate::set_target(Target::Stdout);
 
-        // another accent moves the pinks, but nothing else
+        // a different accent changes the pinks, but nothing else
         crate::set_color_mode(ColorMode::TrueColor);
         let rose = crate::paint(crate::palette::ROSE, "x");
         crate::set_accent(crate::Accent::Blue);
@@ -729,7 +729,7 @@ mod child {
         crate::term::remember_terminal();
         assert!(crate::term::guard_interrupt(), "a handler was set");
         crate::term::press_ctrl_c();
-        // the handler exits; carrying on fails the test
+        // the handler should exit; continuing fails the test
         std::thread::sleep(Duration::from_secs(20));
     }
 
@@ -769,7 +769,7 @@ mod child {
         assert_eq!(prompt::date("l", None).unwrap(), today);
         assert_eq!(prompt::date("m", None).unwrap().to_string(), "2026-01-02");
         assert!(prompt::date("n", None).is_err());
-        // the answers have run out
+        // no more scripted answers
         assert!(Confirm::new("o").end_of_input(true).ask().unwrap());
         assert!(!prompt::confirm("p", false).unwrap());
         assert_eq!(prompt::input("q", None).unwrap(), "");

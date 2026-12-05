@@ -223,7 +223,7 @@ pub(crate) fn line(src: &str, lang: Lang, dim: bool) -> String {
             i = end;
             continue;
         }
-        // stop before anything that starts a token of its own: a flag, in a shell
+        // stop before anything that starts a new token, like a flag in shell
         let end = scan(&chars, i + 1, |c| {
             !(is_word(c) || "\"'`#$/".contains(c) || c.is_ascii_digit() || (lang == Lang::Shell && c == '-'))
         });

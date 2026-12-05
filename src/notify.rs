@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn only_notifies_on_a_terminal() {
         assert!(!capture(|| with_terminal(false, || notify("n-title", "body"))).contains("n-title"));
-        // whatever this terminal understands, it isn't sent anywhere real
+        // whatever this terminal supports, nothing reaches a real one
         capture(|| with_terminal(true, || notify("n-title", "body")));
     }
 }

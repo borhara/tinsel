@@ -61,7 +61,7 @@ pub fn bars(rows: &[(&str, f64)], width: usize) -> Block {
 /// A value that isn't a number, or a `max` that isn't a finite number above zero, leaves it
 /// empty, with `–` for the percentage.
 pub fn meter(label: &str, value: f64, max: f64, width: usize) -> String {
-    // with nothing sensible to measure against, there's no fraction to show
+    // without a sensible maximum there's no fraction to show
     let known = !value.is_nan() && max.is_finite() && max > 0.0;
     let f = if known {
         crate::widgets::fraction((value / max) as f32) as f64
