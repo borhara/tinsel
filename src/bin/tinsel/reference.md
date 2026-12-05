@@ -7270,7 +7270,8 @@ let palette = Palette::new(["Save", "Quit"])
     .highlight(Rgb(70, 46, 74))
     .accent(Rgb(120, 170, 255))
     .title("commands")
-    .footer("enter run · esc close");
+    .footer("enter run · esc close")
+    .fade(false);
 ```
 
 ```rust
@@ -7297,6 +7298,13 @@ pub fn footer(mut self, text: impl Into<String>) -> Self
 ```
 
 Text on the box's bottom edge: its keys, say.
+
+```rust
+pub fn fade(mut self, fade: bool) -> Self
+```
+
+Whether the rest of the screen fades while it's open, to draw the eye to it. Yes
+unless turned off.
 
 ```rust
 pub fn reset(&mut self)

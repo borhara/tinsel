@@ -48,6 +48,7 @@ pub struct Palette {
     list: Cell<Rect>,
     drawn: Cell<Rect>,
     look: Look,
+    fade: bool,
 }
 
 impl Palette {
@@ -65,6 +66,7 @@ impl Palette {
             list: Cell::new(Rect::default()),
             drawn: Cell::new(Rect::default()),
             look: Look::default(),
+            fade: true,
         };
         palette.narrow();
         palette
@@ -98,7 +100,8 @@ impl Palette {
     ///     .highlight(Rgb(70, 46, 74))
     ///     .accent(Rgb(120, 170, 255))
     ///     .title("commands")
-    ///     .footer("enter run · esc close");
+    ///     .footer("enter run · esc close")
+    ///     .fade(false);
     /// ```
     #[must_use]
     pub fn background(mut self, color: Rgb) -> Self {
@@ -132,6 +135,14 @@ impl Palette {
     #[must_use]
     pub fn footer(mut self, text: impl Into<String>) -> Self {
         self.look.footer = text.into();
+        self
+    }
+
+    /// Whether the rest of the screen fades while it's open, to draw the eye to it. Yes
+    /// unless turned off.
+    #[must_use]
+    pub fn fade(mut self, fade: bool) -> Self {
+        self.fade = fade;
         self
     }
 
@@ -223,7 +234,9 @@ impl Widget for Palette {
         let y = area.y + (area.height - h) / 4;
         let rect = Rect::new(x, y, w, h);
         self.drawn.set(rect);
-        frame.fade(area);
+        if self.fade {
+            frame.fade(area);
+        }
         frame.shadow(rect);
         self.look.edges(frame, rect);
 
@@ -306,7 +319,7 @@ mod tests {
     #[test]
     fn it_takes_a_title_footer_and_colours_of_its_own() {
         crate::set_color_mode(crate::ColorMode::None);
-        let palette = Palette::new(["one"]).title("commands").footer("esc");
+        let palette = Palette::new(["one"]).title("commands").footer("esc").fade(false);
         let mut frame = Frame::new(30, 8);
         frame.render(frame.area(), &palette);
         let shown = frame.snapshot().plain();
