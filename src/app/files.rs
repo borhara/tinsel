@@ -380,10 +380,9 @@ mod tests {
         let gone = FilePicker::new(s.0.join("nope"));
         let mut frame = Frame::new(40, 3);
         frame.render(frame.area(), &gone);
-        assert!(
-            frame.snapshot().plain().contains("No such file"),
-            "{}",
-            frame.snapshot().plain()
-        );
+        // the OS's own words, which differ between Unix and Windows; the start fits in 40 columns
+        let why = std::fs::read_dir(s.0.join("nope")).unwrap_err().to_string();
+        let why: String = why.chars().take(20).collect();
+        assert!(frame.snapshot().plain().contains(&why), "{}", frame.snapshot().plain());
     }
 }
