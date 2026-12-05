@@ -3812,6 +3812,35 @@ pub fn today() -> Date
 Today, in the local time zone where that can be found (Unix), otherwise in UTC.
 
 ```rust
+pub fn unix_days(self) -> i64
+```
+
+Days since 1970-01-01, less than 0 before it: a day as a number, to count between,
+keep or group by.
+
+```rust
+use tinsel::prompt::Date;
+
+assert_eq!(Date::new(1970, 1, 2).unwrap().unix_days(), 1);
+let (a, b) = (Date::new(2026, 2, 27).unwrap(), Date::new(2026, 3, 2).unwrap());
+assert_eq!(b.unix_days() - a.unix_days(), 3);
+```
+
+```rust
+pub fn from_unix_days(z: i64) -> Option<Date>
+```
+
+The date `z` days after 1970-01-01 (before, for less than 0), unless its year doesn't
+fit in an `i32`.
+
+```rust
+use tinsel::prompt::Date;
+
+assert_eq!(Date::from_unix_days(20_791), Date::new(2026, 12, 4));
+assert_eq!(Date::from_unix_days(-1), Date::new(1969, 12, 31));
+```
+
+```rust
 pub fn add_days(self, n: i64) -> Date
 ```
 
@@ -9983,6 +10012,35 @@ pub fn today() -> Date
 ```
 
 Today, in the local time zone where that can be found (Unix), otherwise in UTC.
+
+```rust
+pub fn unix_days(self) -> i64
+```
+
+Days since 1970-01-01, less than 0 before it: a day as a number, to count between,
+keep or group by.
+
+```rust
+use tinsel::prompt::Date;
+
+assert_eq!(Date::new(1970, 1, 2).unwrap().unix_days(), 1);
+let (a, b) = (Date::new(2026, 2, 27).unwrap(), Date::new(2026, 3, 2).unwrap());
+assert_eq!(b.unix_days() - a.unix_days(), 3);
+```
+
+```rust
+pub fn from_unix_days(z: i64) -> Option<Date>
+```
+
+The date `z` days after 1970-01-01 (before, for less than 0), unless its year doesn't
+fit in an `i32`.
+
+```rust
+use tinsel::prompt::Date;
+
+assert_eq!(Date::from_unix_days(20_791), Date::new(2026, 12, 4));
+assert_eq!(Date::from_unix_days(-1), Date::new(1969, 12, 31));
+```
 
 ```rust
 pub fn add_days(self, n: i64) -> Date

@@ -61,9 +61,9 @@ fn dates_round_trip_through_days() {
         (2400, 12, 31),
     ] {
         let date = Date::new(d.0, d.1, d.2).unwrap();
-        assert_eq!(Date::from_days(date.days()), Some(date));
+        assert_eq!(Date::from_unix_days(date.unix_days()), Some(date));
     }
-    assert_eq!(Date::new(1970, 1, 1).unwrap().days(), 0);
+    assert_eq!(Date::new(1970, 1, 1).unwrap().unix_days(), 0);
     // 2026-11-12 is a Thursday
     assert_eq!(Date::new(2026, 11, 12).unwrap().weekday(), 3);
 }
@@ -96,8 +96,8 @@ fn dates_are_always_real_and_the_calendar_never_panics() {
     assert_eq!(first.add_months(-1), first);
     assert_eq!(first.add_months(i32::MIN), first);
     assert_eq!(first.add_days(-1), first);
-    assert_eq!(Date::from_days(i64::MAX), None);
-    assert_eq!(Date::from_days(i64::MIN), None);
+    assert_eq!(Date::from_unix_days(i64::MAX), None);
+    assert_eq!(Date::from_unix_days(i64::MIN), None);
     for at in [last, first, Date::new(2024, 2, 29).unwrap()] {
         assert!(calendar(at, at)[0].contains(&at.year().to_string()));
     }

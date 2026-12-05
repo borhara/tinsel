@@ -75,15 +75,24 @@ impl Date {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let days = (secs + crate::term::utc_offset_secs(secs)).div_euclid(86_400);
-        Date::from_days(days).unwrap_or(Date {
+        Date::from_unix_days(days).unwrap_or(Date {
             year: 1970,
             month: 1,
             day: 1,
         })
     }
 
-    /// Days since 1970-01-01.
-    pub(super) fn days(self) -> i64 {
+    /// Days since 1970-01-01, less than 0 before it: a day as a number, to count between,
+    /// keep or group by.
+    ///
+    /// ```
+    /// use tinsel::prompt::Date;
+    ///
+    /// assert_eq!(Date::new(1970, 1, 2).unwrap().unix_days(), 1);
+    /// let (a, b) = (Date::new(2026, 2, 27).unwrap(), Date::new(2026, 3, 2).unwrap());
+    /// assert_eq!(b.unix_days() - a.unix_days(), 3);
+    /// ```
+    pub fn unix_days(self) -> i64 {
         // Howard Hinnant's days_from_civil
         let y = self.year as i64 - (self.month <= 2) as i64;
         let era = y.div_euclid(400);
@@ -94,8 +103,16 @@ impl Date {
         era * 146_097 + doe - 719_468
     }
 
-    /// The date `z` days after 1970-01-01, unless its year doesn't fit in an `i32`.
-    pub(super) fn from_days(z: i64) -> Option<Date> {
+    /// The date `z` days after 1970-01-01 (before, for less than 0), unless its year doesn't
+    /// fit in an `i32`.
+    ///
+    /// ```
+    /// use tinsel::prompt::Date;
+    ///
+    /// assert_eq!(Date::from_unix_days(20_791), Date::new(2026, 12, 4));
+    /// assert_eq!(Date::from_unix_days(-1), Date::new(1969, 12, 31));
+    /// ```
+    pub fn from_unix_days(z: i64) -> Option<Date> {
         let z = z.checked_add(719_468)?;
         let era = z.div_euclid(146_097);
         let doe = z - era * 146_097;
@@ -119,7 +136,10 @@ impl Date {
     /// ```
     #[must_use]
     pub fn add_days(self, n: i64) -> Date {
-        self.days().checked_add(n).and_then(Date::from_days).unwrap_or(self)
+        self.unix_days()
+            .checked_add(n)
+            .and_then(Date::from_unix_days)
+            .unwrap_or(self)
     }
 
     /// The same day `n` months on, or the month's last day if it's shorter. Stays put if
@@ -149,7 +169,7 @@ impl Date {
     /// The day of the week, 0 for Monday through 6 for Sunday.
     pub fn weekday(self) -> usize {
         // 1970-01-01 was a Thursday
-        (self.days() + 3).rem_euclid(7) as usize
+        (self.unix_days() + 3).rem_euclid(7) as usize
     }
 }
 
