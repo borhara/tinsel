@@ -110,6 +110,7 @@ mod input;
 mod job;
 mod keys;
 mod layout;
+mod look;
 mod menu;
 mod notation;
 mod overlay;

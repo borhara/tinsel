@@ -6785,6 +6785,58 @@ pub fn new<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Self
 A menu of these items, the first highlighted.
 
 ```rust
+pub fn background(mut self, color: Rgb) -> Self
+```
+
+Fill the box with this colour, as `Panel::background`
+does. Without it, what's behind shows through.
+
+```rust
+use tinsel::Rgb;
+use tinsel::app::{Frame, Menu};
+
+tinsel::set_color_mode(tinsel::ColorMode::None);
+let names = (1..=20).map(|n| format!("change {n}"));
+let menu = Menu::new(names)
+    .background(Rgb(44, 33, 51))
+    .highlight(Rgb(70, 46, 74))
+    .accent(Rgb(120, 170, 255))
+    .title("undo")
+    .max_rows(3);
+let mut frame = Frame::new(18, 5);
+frame.render(frame.area(), &menu);
+assert_eq!(
+    frame.snapshot().plain(),
+    "╭─ undo ──────╮\n│ › change 1  ┃\n│   change 2  │\n│   change 3  │\n╰─────────────╯"
+);
+```
+
+```rust
+pub fn highlight(mut self, color: Rgb) -> Self
+```
+
+The tint along the highlighted item: a dusky rose unless set.
+
+```rust
+pub fn accent(mut self, color: Rgb) -> Self
+```
+
+The colour of the highlighted item's hint and of the scrollbar: tinsel's rose unless
+set.
+
+```rust
+pub fn title(mut self, text: impl Into<String>) -> Self
+```
+
+Text on the box's top edge, saying what it's for.
+
+```rust
+pub fn footer(mut self, text: impl Into<String>) -> Self
+```
+
+Text on the box's bottom edge: its keys, say.
+
+```rust
 pub fn max_rows(mut self, rows: usize) -> Self
 ```
 
@@ -7201,6 +7253,50 @@ pub fn placeholder(mut self, text: impl Into<String>) -> Self
 ```
 
 The quiet text in the box before anything's typed: "type to search" unless set.
+
+```rust
+pub fn background(mut self, color: Rgb) -> Self
+```
+
+Fill the box with this colour, as `Panel::background`
+does: an app's own colour for what pops up. Without it, what's behind shows through.
+
+```rust
+use tinsel::Rgb;
+use tinsel::app::Palette;
+
+let palette = Palette::new(["Save", "Quit"])
+    .background(Rgb(44, 33, 51))
+    .highlight(Rgb(70, 46, 74))
+    .accent(Rgb(120, 170, 255))
+    .title("commands")
+    .footer("enter run · esc close");
+```
+
+```rust
+pub fn highlight(mut self, color: Rgb) -> Self
+```
+
+The tint along the row the cursor's on: a dusky rose unless set.
+
+```rust
+pub fn accent(mut self, color: Rgb) -> Self
+```
+
+The colour of what marks the chosen row, its hint, and the letters the search
+matched: tinsel's rose unless set.
+
+```rust
+pub fn title(mut self, text: impl Into<String>) -> Self
+```
+
+Text on the box's top edge, saying what it's for.
+
+```rust
+pub fn footer(mut self, text: impl Into<String>) -> Self
+```
+
+Text on the box's bottom edge: its keys, say.
 
 ```rust
 pub fn reset(&mut self)

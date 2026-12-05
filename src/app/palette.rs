@@ -2,9 +2,10 @@
 
 use std::cell::Cell;
 
+use super::look::Look;
 use super::{Choice, Event, Frame, Key, Keymap, Mouse, MouseKind, Pen, Rect, Spans, TextInput, Widget};
-use crate::style::palette::{BERRY, LINE, MUTED, ROSE, SOFT, TEXT, TRACK};
-use crate::style::{bold, mix, paint};
+use crate::style::palette::{LINE, MUTED, SOFT, TEXT};
+use crate::style::{Rgb, bold, paint};
 use crate::text::{Fuzzy, fuzzy, highlight};
 
 /// The most items it shows at once; the rest scroll.
@@ -46,6 +47,7 @@ pub struct Palette {
     // where the list and the whole box were last drawn, for hit-testing clicks
     list: Cell<Rect>,
     drawn: Cell<Rect>,
+    look: Look,
 }
 
 impl Palette {
@@ -62,6 +64,7 @@ impl Palette {
             top: Cell::new(0),
             list: Cell::new(Rect::default()),
             drawn: Cell::new(Rect::default()),
+            look: Look::default(),
         };
         palette.narrow();
         palette
@@ -80,6 +83,55 @@ impl Palette {
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.query = self.query.placeholder(text);
+        self
+    }
+
+    /// Fill the box with this colour, as [`Panel::background`](super::Panel::background)
+    /// does: an app's own colour for what pops up. Without it, what's behind shows through.
+    ///
+    /// ```
+    /// use tinsel::Rgb;
+    /// use tinsel::app::Palette;
+    ///
+    /// let palette = Palette::new(["Save", "Quit"])
+    ///     .background(Rgb(44, 33, 51))
+    ///     .highlight(Rgb(70, 46, 74))
+    ///     .accent(Rgb(120, 170, 255))
+    ///     .title("commands")
+    ///     .footer("enter run · esc close");
+    /// ```
+    #[must_use]
+    pub fn background(mut self, color: Rgb) -> Self {
+        self.look.background = Some(color);
+        self
+    }
+
+    /// The tint along the row the cursor's on: a dusky rose unless set.
+    #[must_use]
+    pub fn highlight(mut self, color: Rgb) -> Self {
+        self.look.highlight = color;
+        self
+    }
+
+    /// The colour of what marks the chosen row, its hint, and the letters the search
+    /// matched: tinsel's rose unless set.
+    #[must_use]
+    pub fn accent(mut self, color: Rgb) -> Self {
+        self.look.accent = color;
+        self
+    }
+
+    /// Text on the box's top edge, saying what it's for.
+    #[must_use]
+    pub fn title(mut self, text: impl Into<String>) -> Self {
+        self.look.title = text.into();
+        self
+    }
+
+    /// Text on the box's bottom edge: its keys, say.
+    #[must_use]
+    pub fn footer(mut self, text: impl Into<String>) -> Self {
+        self.look.footer = text.into();
         self
     }
 
@@ -173,13 +225,11 @@ impl Widget for Palette {
         self.drawn.set(rect);
         frame.fade(area);
         frame.shadow(rect);
-        frame.clear(rect);
+        self.look.edges(frame, rect);
 
         let edge = Pen::fg(LINE);
         let across = "─".repeat(w - 2);
-        frame.print_in(rect, 0, &format!("╭{across}╮"), edge);
         frame.print_in(rect, 2, &format!("├{across}┤"), edge);
-        frame.print_in(rect, h - 1, &format!("╰{across}╯"), edge);
         for row in [1].into_iter().chain(3..h - 1) {
             frame.put(x, y + row, '│', edge);
             frame.put(x + w - 1, y + row, '│', edge);
@@ -200,9 +250,10 @@ impl Widget for Palette {
             let chosen = row == self.selected;
             let color = if chosen { TEXT } else { SOFT };
             let hits = hit.as_ref().map_or(&[][..], |f| &f.hits[..]);
-            let name = highlight(label, hits, |s| bold(&paint(ROSE, s)), |_, s| paint(color, s));
+            let accent = self.look.accent;
+            let name = highlight(label, hits, |s| bold(&paint(accent, s)), |_, s| paint(color, s));
             let lead = if chosen {
-                Spans::new().paint(ROSE, "› ")
+                Spans::new().paint(accent, "› ")
             } else {
                 Spans::new().raw("  ")
             };
@@ -210,10 +261,10 @@ impl Widget for Palette {
             frame.print_spans(line, 0, &Spans::new().raw(" ").append(lead).raw(name));
             if !hint.is_empty() {
                 let room = Rect::new(line.x, line.y, line.width - 1, 1);
-                frame.print_right(room, 0, &paint(if chosen { ROSE } else { MUTED }, hint));
+                frame.print_right(room, 0, &paint(if chosen { accent } else { MUTED }, hint));
             }
             if chosen {
-                frame.tint(line, mix(TRACK, BERRY, 0.35));
+                frame.tint(line, self.look.highlight);
             }
         }
         let n = self.shown.len();
@@ -250,6 +301,17 @@ mod tests {
         assert_eq!(palette.handle(&Event::Key(Key::Esc)), Some(Choice::Dismissed));
         palette.reset();
         assert_eq!((palette.query().as_str(), palette.selected()), ("", Some(0)));
+    }
+
+    #[test]
+    fn it_takes_a_title_footer_and_colours_of_its_own() {
+        crate::set_color_mode(crate::ColorMode::None);
+        let palette = Palette::new(["one"]).title("commands").footer("esc");
+        let mut frame = Frame::new(30, 8);
+        frame.render(frame.area(), &palette);
+        let shown = frame.snapshot().plain();
+        assert!(shown.contains("╭─ commands ─"), "{shown}");
+        assert!(shown.contains("─ esc ─╯"), "{shown}");
     }
 
     #[test]

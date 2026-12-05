@@ -2,9 +2,10 @@
 
 use std::cell::Cell;
 
+use super::look::Look;
 use super::{Event, Frame, Key, Mouse, MouseKind, Pen, Rect, Scrollbar, Spans, Widget};
-use crate::style::mix;
-use crate::style::palette::{BERRY, LINE, MUTED, ROSE, SOFT, TEXT, TRACK};
+use crate::style::palette::{BERRY, LINE, MUTED, SOFT, TEXT, TRACK};
+use crate::style::{Rgb, mix};
 use crate::text;
 
 /// What happened to a menu or palette: something was picked, or it was closed without.
@@ -54,6 +55,7 @@ pub struct Menu {
     at: (usize, usize),
     // where it was last drawn, for hit-testing clicks
     drawn: Cell<Rect>,
+    look: Look,
     max_rows: Option<usize>,
     // the first row showing, of the items and rules, while they don't all fit
     top: Cell<usize>,
@@ -75,11 +77,69 @@ impl Menu {
             highlighted: 0,
             at: (0, 0),
             drawn: Cell::new(Rect::default()),
+            look: Look::default(),
             max_rows: None,
             top: Cell::new(0),
         };
         menu.highlighted = menu.first();
         menu
+    }
+
+    /// Fill the box with this colour, as [`Panel::background`](super::Panel::background)
+    /// does. Without it, what's behind shows through.
+    ///
+    /// ```
+    /// use tinsel::Rgb;
+    /// use tinsel::app::{Frame, Menu};
+    ///
+    /// tinsel::set_color_mode(tinsel::ColorMode::None);
+    /// let names = (1..=20).map(|n| format!("change {n}"));
+    /// let menu = Menu::new(names)
+    ///     .background(Rgb(44, 33, 51))
+    ///     .highlight(Rgb(70, 46, 74))
+    ///     .accent(Rgb(120, 170, 255))
+    ///     .title("undo")
+    ///     .max_rows(3);
+    /// let mut frame = Frame::new(18, 5);
+    /// frame.render(frame.area(), &menu);
+    /// assert_eq!(
+    ///     frame.snapshot().plain(),
+    ///     "╭─ undo ──────╮\n│ › change 1  ┃\n│   change 2  │\n│   change 3  │\n╰─────────────╯"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn background(mut self, color: Rgb) -> Self {
+        self.look.background = Some(color);
+        self
+    }
+
+    /// The tint along the highlighted item: a dusky rose unless set.
+    #[must_use]
+    pub fn highlight(mut self, color: Rgb) -> Self {
+        self.look.highlight = color;
+        self
+    }
+
+    /// The colour of the highlighted item's hint and of the scrollbar: tinsel's rose unless
+    /// set.
+    #[must_use]
+    pub fn accent(mut self, color: Rgb) -> Self {
+        self.look.accent = color;
+        self
+    }
+
+    /// Text on the box's top edge, saying what it's for.
+    #[must_use]
+    pub fn title(mut self, text: impl Into<String>) -> Self {
+        self.look.title = text.into();
+        self
+    }
+
+    /// Text on the box's bottom edge: its keys, say.
+    #[must_use]
+    pub fn footer(mut self, text: impl Into<String>) -> Self {
+        self.look.footer = text.into();
+        self
     }
 
     /// Show at most this many rows (items and rules), scrolling through the rest with a
@@ -249,7 +309,7 @@ impl Menu {
         let hint = self.items.iter().map(|i| text::width(&i.hint)).max().unwrap_or(0);
         let hint = if hint == 0 { 0 } else { hint + 2 };
         let rows = self.lines().len().min(self.max_rows.unwrap_or(usize::MAX));
-        (label + hint + 6, rows + 2)
+        ((label + hint + 6).max(self.look.min_width()), rows + 2)
     }
 
     /// Draw the box with its top left as near `at` as fits in `area`.
@@ -264,11 +324,8 @@ impl Menu {
         let rect = Rect::new(x, y, w, h);
         self.drawn.set(rect);
         frame.shadow(rect);
-        frame.clear(rect);
+        self.look.edges(frame, rect);
         let edge = Pen::fg(LINE);
-        let across = "─".repeat(w - 2);
-        frame.print_in(rect, 0, &format!("╭{across}╮"), edge);
-        frame.print_in(rect, h - 1, &format!("╰{across}╯"), edge);
         let lines = self.lines();
         let rows = h - 2;
         let at = lines.iter().position(|l| *l == Some(self.highlighted)).unwrap_or(0);
@@ -283,7 +340,7 @@ impl Menu {
             .map(|(n, l)| (n - top + 1, l))
         {
             let Some(i) = *line else {
-                frame.print_in(rect, row, &format!("├{across}┤"), edge);
+                frame.print_in(rect, row, &format!("├{}┤", "─".repeat(w - 2)), edge);
                 continue;
             };
             let item = &self.items[i];
@@ -297,22 +354,23 @@ impl Menu {
             };
             // marked as well as lit, so it still shows without colour
             let lead = if lit {
-                Spans::new().raw(" ").paint(ROSE, "› ")
+                Spans::new().raw(" ").paint(self.look.accent, "› ")
             } else {
                 Spans::new().raw("   ")
             };
             frame.print_spans(inner, row, &lead.push(pen, item.label.as_str()));
             if !item.hint.is_empty() {
                 let room = Rect::new(inner.x, inner.y, inner.width - 1, inner.height);
-                frame.print_right(room, row, &crate::paint(if lit { ROSE } else { MUTED }, &item.hint));
+                let color = if lit { self.look.accent } else { MUTED };
+                frame.print_right(room, row, &crate::paint(color, &item.hint));
             }
             if lit {
-                frame.tint(inner.row(row), mix(TRACK, BERRY, 0.35));
+                frame.tint(inner.row(row), self.look.highlight);
             }
         }
         if lines.len() > rows {
             let bar = Rect::new(x + w - 1, y + 1, 1, rows);
-            frame.render(bar, Scrollbar::new(top, lines.len()).color(ROSE));
+            frame.render(bar, Scrollbar::new(top, lines.len()).color(self.look.accent));
         }
     }
 }
@@ -553,6 +611,14 @@ mod tests {
             5,
             "it scrolls in a short screen too"
         );
+    }
+
+    #[test]
+    fn a_menu_has_a_title_and_footer_on_its_edges() {
+        let menu = Menu::new(["one"]).title("pick").footer("esc");
+        let mut frame = Frame::new(16, 3);
+        frame.render(frame.area(), &menu);
+        assert_eq!(frame.snapshot().plain(), "╭─ pick ─╮\n│ › one  │\n╰── esc ─╯");
     }
 
     #[test]
