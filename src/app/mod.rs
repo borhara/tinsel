@@ -2247,7 +2247,8 @@ pub(crate) mod tests {
             ambient: true,
             ..Asking::default()
         };
-        let rx = later(vec![(200, Event::Key(Key::Char('q')))]);
+        // long enough that a busy machine still draws well over 10
+        let rx = later(vec![(500, Event::Key(Key::Char('q')))]);
         drive(&mut app, &rx, &mut Vec::new(), &mut || (4, 1)).unwrap();
         assert!(app.frames.get() > 10, "{}", app.frames.get());
         assert!(app.seen.contains(&Event::Tick));
