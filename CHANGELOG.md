@@ -2,6 +2,138 @@
 
 ## [Unreleased]
 
+## [1.4.0](https://github.com/borhara/tinsel/compare/v1.3.0...v1.4.0) - 2026-12-06
+
+### Added
+
+- *(app)* Palette::fade(false) leaves the screen behind it as it is
+- *(app)* Menu and Palette take a background, highlight, accent, title and footer of their own
+- *(app)* Menu::max_rows scrolls a long menu with a scrollbar, as a screen too short for it does
+- *(app)* a menu marks its highlighted item with ›, so it shows without colour
+- *(app)* Menu::set_highlighted highlights an item from outside, as an undo list does the state you're in
+- *(prompt)* Date::unix_days and Date::from_unix_days turn a day into a number and back, to count between or group by
+- *(prompt)* Answers::has says whether a form asked a question, for one asked only sometimes
+- tinsel::keys has Key, Mods and NamedKey in every build, for scripting prompts without the app feature
+- *(app)* Frame::animate_fps asks for ambient frames, since the other _at methods take a time; animate_at is deprecated
+- Table::highlight_row marks a row, since highlight colours text everywhere else; highlight is deprecated
+- Code::highlight_line marks a line, since highlight colours text everywhere else; highlight is deprecated
+- *(app)* Tabs::tab_at says which tab a click lands on, named like Grid::row_at; at is deprecated
+- *(app)* Radio::option_at says which option a click lands on, named like Grid::row_at; at is deprecated
+- *(app)* Dropdown::set_focused, named like its other setters; focus is deprecated
+- *(app)* TextArea::set_focused, named like its other setters; focus is deprecated
+- *(app)* TextInput::set_focused, named like its other setters; focus is deprecated
+- an app feature, on by default, for tinsel::app and tinsel::anim; with it off, prompts still script keys from tinsel::app
+- a prompt feature, on by default, for tinsel::prompt's questions
+- a cli feature, on by default, for Cli, Help and tab completion
+- a live feature, on by default, for Live and the step history, notifications and focus watching only it uses
+- an image feature, on by default, that leaves pictures out of builds that turn it off
+- *(cli)* tinsel widgets has a forms tab for Focus, Checkbox, Radio and Dropdown, and a menus tab for MenuBar, Menu and Palette
+- *(app)* Palette, everything an app can do found by typing a few letters of it, with each one's key beside it
+- *(app)* Dropdown, one of a list shown as its choice, that drops the list down to choose from
+- *(app)* Menu and MenuBar, a list that pops up where it's asked for and a bar of them along the top, with hints, greyed-out items and rules
+- *(app)* Checkbox and Radio, a box to tick and one of a few options, for forms in apps
+- *(app)* Focus, which part of an app has the keys, moved along with Tab and Shift-Tab
+- *(cli)* Cli::completions writes tab completion for bash, zsh and fish from the same description, with paths for <FILE> and <DIR>
+- *(app)* Pen, Spans, Frame::print_in, print_spans and put, for widgets of your own to draw straight into cells as tinsel's do
+- *(app)* apps speak the kitty keyboard protocol, so Ctrl-I, Ctrl-Shift-a and Shift-Enter come through as themselves, with Key::Chord for the new combinations
+- *(cli)* tinsel widgets --inline shows the gallery below the prompt, with [ ] to move the line
+- *(app)* run_inline, an app in a few rows below the prompt that leaves its last frame in the scrollback
+- *(cli)* tinsel widgets, a full-screen gallery of the app widgets with a tab for each to try
+- *(cli)* tinsel prompts opens with an intro and closes with an outro, and asks with a slider, a toggle and a rank
+- *(prompt)* intro and outro, a rail down the side of a set of questions from a title to a last word
+- *(prompt)* a Form takes toggles, sliders and ranks, with Answers::number and Answers::order
+- *(prompt)* rank, options put in order by picking one up and carrying it
+- *(prompt)* slider, a whole number picked by sliding a knob along a bar
+- *(prompt)* toggle, yes or no as a switch with a word either side, flipped with ←→ or Space
+- *(app)* Split, two panes side by side or stacked with a line the mouse drags between them
+- *(app)* FilePicker, folders and files to move through and narrow down by typing, read only as they're opened
+- *(app)* Calendar, a month to move through with days marked in colours of their own, and Date's add_days, add_months and weekday
+- *(app)* Pages, a dot for each page or 3 / 12, with count and items to split a list
+- *(app)* Stopwatch and Timer, counting on the app's clock and asking for frames only as their reading changes
+- *(app)* Canvas, for lines, paths, circles, boxes and points drawn in braille in units of your own
+- *(app)* TreeView, a tree to move through with branches that open and close, and Tree's label, children and get
+- *(cli)* tinsel showcase spinners shows all 29, three to a row, and --spinner takes any of them
+- *(spinners)* 22 more spinners, the classics in tinsel's colours with ASCII of their own, and Spinner::custom for your own frames
+
+### Fixed
+
+- notify doesn't wait for osascript in macOS Terminal, which held up the program's exit
+- step timings forget a step that hasn't run in 50 saves, so labels with build numbers don't pile up
+- *(cli)* an argument that isn't valid UTF-8 is a NotUtf8 error, rather than read with its bytes replaced
+- Block::page runs $PAGER through the shell, as git does, so a quoted path or arguments work
+- Ctrl-C in the pager reaches less, rather than ending the program under it
+- Table::sort_by reads durations like 1m05s whole, and a bare B as billions unless the column has byte sizes
+- *(cli)* words after -- are arguments, even one named like a subcommand
+- *(cli)* a program's flags work in subcommands of subcommands, not just one level down
+- *(cli)* tinsel docs' API reference gives the signatures of the methods Select, MultiSelect and Dropdown get from a macro, not the macro's name
+- *(app)* Date is in app too, so a program built with only the app feature can make the day a Calendar shows
+- *(app)* on Windows, Ctrl-C while an app is suspended reaches the command it runs and leaves the app alone
+- *(app)* a Grid cell with newlines or tabs stays on its row's line instead of pushing the rows after it out of view
+- *(glyphs)* a middle dot goes out as . with ASCII glyphs, so sparkle never draws it wide
+
+### Other
+
+- *(app)* give the ambient frames test more time so it stops flaking on CI
+- test on macos too on the github mirror
+- *(app)* the file picker's unreadable-folder test expects the OS's own message, not Unix's
+- test on linux and windows on the github mirror
+- comments in plain words, with the usual technical terms
+- re-wrap doc paragraphs that edits had left with lines past the margin
+- the Ctrl-C and hangup guards say whether they're held with a bool, not a made-up handler value
+- format::local_clock asks term for the UTC offset, rather than a second copy of the localtime_r binding
+- Step::run and RunError::output say the output comes back cleaned up, not exactly as printed
+- CONTRIBUTING says how names change before 2.0, and lists what's waiting for it
+- the README names Frame::animate_fps
+- *(cli)* tinsel docs' API reference leaves out what's deprecated, showing only the names to use
+- *(app)* Key and the apps guide match a shortcut on which key and what was held with it
+- *(term)* cbreak and raw mode change termios directly on macOS and most of Linux rather than starting stty, 42KB smaller and no process each time
+- *(style)* an accent's hue is read without the float parser, which took 16KB of every program
+- *(format)* count and bytes tell a number under 10 by its digits, not by parsing it back as a float
+- the README and crate docs list the features, and how to build with less
+- *(bench)* weight.sh also builds tinsel with only the feature each other crate stands for
+- kind_of_number lives in format, so the command line can name a number without prompt
+- Date and the month it's shown in live in a date module of their own, still tinsel::prompt's, so the calendar needn't ask prompt for them
+- Key, NamedKey and Mods live in a keys module of their own, still tinsel::app's, so prompts can be scripted without apps
+- the program's name comes from term, so the panic hook needn't ask history for it
+- one_row lives in text, so spinners and progress bars no longer reach into live for it
+- *(bench)* ratatui draws the dashboard in tinsel's colours, with its scrollbar, rule and highlight, so both send the same screen
+- *(app)* a screen drawn from nothing is sent a style at a time when that's shorter, so the bench's first frame is 6.4KB, down from 9.9KB
+- *(app)* a screen drawn from nothing is cleared first and its blanks stepped over, not erased, sending 5% less
+- *(app)* the top left corner is reached with ESC [H, three bytes fewer than ESC [1;1H
+- *(bench)* weight.sh counts the dependencies a crate brings, not itself among them, so tinsel shows 0
+- *(bench)* weight.sh compares the packages, build time and binary size of tinsel against ratatui, cursive, clap, indicatif, inquire, dialoguer and comfy-table
+- tinsel docs has a guide for coming from ratatui, indicatif, inquire, dialoguer, clap and comfy-table
+- *(app)* a frame moves on to the next row with a line break rather than a place on the screen, sending 5% less
+- the README, crate docs and apps guide list Focus, Checkbox, Radio, Dropdown, the menus and Palette
+- the CLI guide, README and crate docs show tab completion
+- the apps guide and README show widgets of your own drawn with a Pen
+- the README says apps tell Ctrl-I from Tab where the terminal speaks the kitty keyboard protocol
+- *(bench)* time tinsel against cursive's screens, comfy-table's and tabled's tables, and indicatif's progress bars
+- *(table)* cells on one line are kept as they come, and each line is painted and padded in place
+- a Block is written a line at a time, without joining its lines into a copy first
+- *(app)* a change of style is only measured against a reset when something is turned off
+- *(style)* numbers under 256, as colours and codes are, are written without a buffer
+- *(app)* Grid draws its rows straight into cells, leaving the table's layout to cells with newlines or tabs
+- *(app)* Panel, List, Tabs and Scrollbar draw straight into cells with a Pen, without escape codes to read back
+- *(text)* char_width asks whether ambiguous characters are wide before searching the table for one
+- *(style)* color_mode answers a chosen mode before asking which stream is in use, and digits skip a UTF-8 check
+- *(text)* width counts ASCII a byte at a time and leaves clusters to the rest
+- paint, paint_on, paint_bg, bold and Line::push build their escapes in place instead of with format!
+- *(app)* frames send only the part of a style that changes, skip restyling spaces, and erase runs of blanks
+- *(app)* Frame::write reads escapes as bytes without allocating, and ASCII without a width lookup
+- the README and crate docs say an app can run below the prompt
+- the README, crate docs and prompt docs list toggle, slider, rank, intro and outro
+- the README and crate docs list Split
+- the README and crate docs list FilePicker
+- the README and crate docs list Calendar
+- the README and crate docs list Pages
+- the README and crate docs list Stopwatch and Timer
+- the README and crate docs list Canvas
+- the README and crate docs list TreeView
+- the README and crate docs count 29 spinners and say how to make your own
+- *(bench)* time tinsel's frames against ratatui's, drawn and diffed alike
+- *(app)* with --cfg tinsel_bench, a frame says what it would send a terminal, for benchmarks
+
 ## [1.3.0](https://github.com/borhara/tinsel/compare/v1.2.1...v1.3.0) - 2026-11-26
 
 ### Added
