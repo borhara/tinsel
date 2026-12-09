@@ -17,6 +17,9 @@ fn colour() -> MutexGuard<'static, ()> {
     guard
 }
 
+/// What a cell with a background of its own adds, so it fills its row.
+const FILL: &str = ";display:inline-block;height:1.25em;vertical-align:top";
+
 fn hex(c: tinsel::Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
 }
@@ -98,7 +101,9 @@ fn indexed_colours_reverse_and_dim_resolve_to_rgb() {
     let pre = f.html_pre();
     assert!(pre.contains("<span style=\"color:#cd0000\">r</span>"), "{pre}");
     assert!(
-        pre.contains("<span style=\"color:#ff0000;background:#0000ff\">x</span>"),
+        pre.contains(&format!(
+            "<span style=\"color:#ff0000;background:#0000ff{FILL}\">x</span>"
+        )),
         "{pre}"
     );
     assert!(pre.contains("<span style=\"color:#808080\">g       </span>"), "{pre}");
@@ -111,10 +116,12 @@ fn indexed_colours_reverse_and_dim_resolve_to_rgb() {
     );
     let pre = f.html_pre();
     // reversed: the text takes the page's background, the cell its ink
-    assert!(pre.contains("background:#0a141e\">R</span>"), "{pre}");
+    assert!(pre.contains(&format!("background:#0a141e{FILL}\">R</span>")), "{pre}");
     // dim: halfway to the background
     assert!(
-        pre.contains("<span style=\"color:#646464;background:#000000\">d</span>"),
+        pre.contains(&format!(
+            "<span style=\"color:#646464;background:#000000{FILL}\">d</span>"
+        )),
         "{pre}"
     );
 }
@@ -208,6 +215,23 @@ fn a_frame_with_a_background_gets_a_page_of_it() {
     );
     // the cells are the page's own colour, so they need no background of their own
     assert!(!pre.contains("<span style=\"background:#15110f"), "{pre}");
+}
+
+#[test]
+fn backgrounds_fill_their_rows() {
+    let _theme = colour();
+    let mut f = Frame::new(4, 2);
+    f.print(f.area(), 0, "ab");
+    f.tint(Rect::new(0, 0, 4, 2), tinsel::Rgb(60, 30, 20));
+    let pre = f.html_pre();
+    // two rows tinted the same, each a block as tall as the row, so nothing shows between them
+    let row = format!("<span style=\"background:#3c1e14{FILL}\">");
+    assert_eq!(pre.matches(&row).count(), 2, "{pre}");
+    // text with no background of its own stays inline
+    let mut plain = Frame::new(2, 1);
+    plain.print(plain.area(), 0, "ab");
+    let pre = plain.html_pre();
+    assert!(!pre.contains(FILL) && !pre.contains("<span"), "{pre}");
 }
 
 #[test]

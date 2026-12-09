@@ -179,6 +179,11 @@ impl Look {
                 rules.push(rule.to_string());
             }
         }
+        // an inline background stops at the font's height, leaving a sliver of page between
+        // rows; a block the height of the row fills it, as a terminal cell does
+        if self.paper.is_some() {
+            rules.push("display:inline-block;height:1.25em;vertical-align:top".to_string());
+        }
         rules.join(";")
     }
 }
