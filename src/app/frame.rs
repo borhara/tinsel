@@ -1686,8 +1686,9 @@ impl Frame {
         (0..self.height).map(|y| self.row_text(y)).collect()
     }
 
-    /// The frame as a web page that looks just like the terminal: a `<pre>` on tinsel's
-    /// background for the [`theme`](crate::theme) in use, and each run of cells in the same
+    /// The frame as a web page that looks just like the terminal: a `<pre>` on the frame's
+    /// [`background`](Frame::background), or tinsel's for the [`theme`](crate::theme) in use
+    /// when it has none, and each run of cells in the same
     /// style a `<span>` with its colours and its bold, dim, italic, underline or reverse. For
     /// screenshots in a README, or to see how something looks without a terminal. The colours
     /// are the ones the frame was drawn with, so draw it in colour (see
@@ -1710,7 +1711,7 @@ impl Frame {
     /// // std::fs::write("screenshot.html", page)?;
     /// ```
     pub fn html(&self) -> String {
-        let (_, bg) = html_defaults();
+        let (_, bg) = self.html_colors();
         format!(
             "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>tinsel</title>\n</head>\n\
              <body style=\"margin:0;padding:16px;background:{}\">\n{}\n</body>\n</html>\n",
@@ -1731,7 +1732,7 @@ impl Frame {
     /// assert!(pre.starts_with("<pre style=") && pre.ends_with("a&amp;b </pre>"));
     /// ```
     pub fn html_pre(&self) -> String {
-        let (fg, bg) = html_defaults();
+        let (fg, bg) = self.html_colors();
         let mut out = format!(
             "<pre style=\"margin:0;padding:8px 12px;display:inline-block;color:{};background:{};\
              font-family:ui-monospace,monospace;font-size:14px;line-height:1.25\">",
@@ -1802,6 +1803,13 @@ impl Frame {
         }
         out.push_str("</pre>");
         out
+    }
+
+    /// The page's text and background: the frame's own background when it has one, so the
+    /// page around and between its cells matches it.
+    fn html_colors(&self) -> (Rgb, Rgb) {
+        let (fg, bg) = html_defaults();
+        (fg, self.background().unwrap_or(bg))
     }
 
     /// What to send the terminal to turn `prev` (if it's the same size) into this frame.

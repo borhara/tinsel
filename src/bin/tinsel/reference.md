@@ -5432,8 +5432,9 @@ The frame as text, a line per row, trailing blanks trimmed. `.plain()` it in tes
 pub fn html(&self) -> String
 ```
 
-The frame as a web page that looks just like the terminal: a `<pre>` on tinsel's
-background for the `theme` in use, and each run of cells in the same
+The frame as a web page that looks just like the terminal: a `<pre>` on the frame's
+`background`, or tinsel's for the `theme` in use
+when it has none, and each run of cells in the same
 style a `<span>` with its colours and its bold, dim, italic, underline or reverse. For
 screenshots in a README, or to see how something looks without a terminal. The colours
 are the ones the frame was drawn with, so draw it in colour (see

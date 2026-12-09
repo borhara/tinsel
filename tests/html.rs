@@ -191,6 +191,26 @@ fn a_light_theme_gets_a_light_page() {
 }
 
 #[test]
+fn a_frame_with_a_background_gets_a_page_of_it() {
+    let _theme = colour();
+    let mut f = Frame::new(4, 2);
+    f.set_background(tinsel::Rgb(21, 17, 15));
+    f.print(f.area(), 0, "hi");
+    let page = f.html();
+    let pre = f.html_pre();
+    assert!(
+        page.contains("<body style=\"margin:0;padding:16px;background:#15110f\">"),
+        "{page}"
+    );
+    assert!(
+        pre.starts_with("<pre style=\"") && pre.contains("background:#15110f;"),
+        "{pre}"
+    );
+    // the cells are the page's own colour, so they need no background of their own
+    assert!(!pre.contains("<span style=\"background:#15110f"), "{pre}");
+}
+
+#[test]
 fn blocks_become_pages_too() {
     let _theme = colour();
     let block = Block::from(vec![tinsel::paint(palette::AMBER, "warn"), "a\tb & c".to_string()]);
