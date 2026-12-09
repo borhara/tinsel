@@ -71,6 +71,26 @@ rustup toolchain install nightly-2026-11-25 --profile minimal
 node scripts/reference.mjs
 ```
 
+## The agent skill
+
+`skills/tinsel` is an [Agent Skill](https://agentskills.io) that teaches coding agents to write
+code with tinsel. Its `SKILL.md` is written by hand, and its `references/` are
+`src/bin/tinsel/reference.md` cut into a file per page. `tests/skill.rs` keeps both true to the
+code: it compiles the skill's examples, copied into it as `tests/readme.rs` copies the
+README's, and fails while the references are out of date. After running `scripts/reference.mjs`,
+write them again:
+
+```bash
+TINSEL_WRITE_SKILL=1 cargo test --test skill
+```
+
+A new page in the reference also needs a line in `SKILL.md`'s list, which the test checks for.
+
+Releases need nothing more. A release changes only the version and the changelog, which the
+reference doesn't show, and it's cut from a `main` where CI has already checked the skill. Each
+release's tag then holds the skill as it was for that version, which is what the README tells
+people to copy.
+
 ## The docs on the web
 
 [tinsel.shiv.mov](https://tinsel.shiv.mov) runs `tinsel docs` in a browser, as the `web_docs`
