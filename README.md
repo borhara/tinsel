@@ -417,6 +417,24 @@ The [`examples`](examples) are small and meant to be copied. Run any of them wit
 
 ---
 
+## With a coding agent
+
+[`skills/tinsel`](skills/tinsel) is an [Agent Skill](https://agentskills.io) that teaches coding
+agents (Claude Code, Codex, Cursor, Copilot, Gemini CLI and the others that read skills) to
+write code with tinsel: which piece fits the job, examples that tinsel's own tests compile, the
+mistakes to avoid, and the whole API reference. Copy it from the tag of the version in your
+`Cargo.lock`, so its reference has the same names as your tinsel:
+
+```bash
+git clone --depth 1 --branch vX.Y.Z https://tangled.org/shiv.mov/tinsel
+mkdir -p .agents/skills && cp -r tinsel/skills/tinsel .agents/skills/   # Codex, Cursor, Copilot, Gemini CLI
+mkdir -p .claude/skills && cp -r tinsel/skills/tinsel .claude/skills/   # Claude Code
+```
+
+Copy it again after updating tinsel.
+
+---
+
 ## What's in it
 
 | | |
