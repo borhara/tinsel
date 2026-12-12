@@ -1582,8 +1582,13 @@ mod tests {
             let html = f.html_pre();
             let spans: Vec<&str> = html.split("<span style=\"").skip(1).collect();
             assert!(!spans.is_empty() && html.contains("hi"));
+            // every cell has it; the spans inside a drawn or boxed cell show the cell's own
+            let inner = ["font-size:0", "user-select:none", "position:absolute"];
             for span in spans {
-                assert!(span.split('"').next().unwrap().contains("background:"), "{html}");
+                let style = span.split('"').next().unwrap();
+                if !inner.iter().any(|i| style.contains(i)) {
+                    assert!(style.contains("background:"), "{html}");
+                }
             }
         });
     }

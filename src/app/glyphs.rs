@@ -114,30 +114,41 @@ pub(super) fn run(c: char, available: usize) -> usize {
     }
 }
 
-/// `n` cells of `c` drawn as `shape`. The characters are still there, unseen, so copying the
-/// page gives the text back. A box is a whole cell tall, taller than the text beside it, so
-/// it takes the background colour of what it's in to fill it.
+/// `n` cells of `c` drawn as `shape`. The characters come first, taking no room and unseen,
+/// so copying the page gives the text back; then the box, as wide as `n` spaces in the
+/// page's font, which can't be selected. A box sized in CSS `ch` would drift from the text
+/// around it, as browsers round `1ch` but not the font's own advance, so rows mixing boxes
+/// and text a different way would slowly fall out of line. A box is a whole cell tall,
+/// taller than the text beside it, so it takes the background colour of what it's in to
+/// fill it.
 pub(super) fn drawn(c: char, shape: &Shape, n: usize) -> String {
     let text: String = std::iter::repeat_n(c, n).collect();
-    let cell = format!(
-        "display:inline-block;width:{n}ch;height:1.25em;vertical-align:top;-webkit-text-fill-color:transparent"
-    );
+    let spaces = " ".repeat(n);
+    let cell = "display:inline-block;height:1.25em;vertical-align:top;-webkit-user-select:none;user-select:none";
     match shape {
-        Shape::Css(layers) => {
-            format!("<span style=\"{cell};background:{layers};background-color:inherit\">{text}</span>")
-        }
+        Shape::Css(layers) => format!(
+            "{UNSEEN}{text}</span><span style=\"{cell};background:{layers};background-color:inherit\">{spaces}</span>"
+        ),
         Shape::Svg(svg) => format!(
-            "<span style=\"{cell};position:relative;background:inherit\">{text}<svg viewBox=\"0 0 1 1\" \
-             preserveAspectRatio=\"none\" aria-hidden=\"true\" style=\"position:absolute;inset:0;width:100%;\
-             height:100%;overflow:visible\">{svg}</svg></span>"
+            "{UNSEEN}{text}</span><span style=\"{cell};position:relative;background:inherit\">{spaces}<svg \
+             viewBox=\"0 0 1 1\" preserveAspectRatio=\"none\" aria-hidden=\"true\" style=\"position:absolute;\
+             inset:0;width:100%;height:100%;overflow:visible\">{svg}</svg></span>"
         ),
     }
 }
 
-/// A character kept to `cols` cells, centred in them, whatever width the font gives it.
+/// A character kept to `cols` cells, centred in them, whatever width the font gives it: it
+/// floats over spaces that give the cell its width, as [`drawn`] explains.
 pub(super) fn boxed_cell(text: &str, cols: usize) -> String {
-    format!("<span style=\"display:inline-block;width:{cols}ch;text-align:center;background:inherit\">{text}</span>")
+    format!(
+        "<span style=\"position:relative\"><span style=\"position:absolute;width:100%;text-align:center\">\
+         {text}</span><span style=\"-webkit-user-select:none;user-select:none\">{}</span></span>",
+        " ".repeat(cols)
+    )
 }
+
+// text that takes no room and isn't seen, but is still copied with the page
+const UNSEEN: &str = "<span style=\"font-size:0\">";
 
 /// Whether `c` should sit in a box exactly one cell wide: anything past the Latin
 /// alphabets, which a font may well not have, so the browser borrows it from another font
@@ -186,7 +197,10 @@ mod tests {
         assert_eq!(run('█', 3), 3);
         assert_eq!(run('│', 5), 1, "a line down goes across one cell at a time");
         let edge = drawn('─', &shape('─').unwrap(), 5);
-        assert!(edge.contains("width:5ch") && edge.contains("─────"), "{edge}");
+        assert!(
+            edge.contains(&format!(">{}</span>", " ".repeat(5))) && edge.contains("─────"),
+            "{edge}"
+        );
         assert!(edge.len() < 300, "small, as frames have many: {}", edge.len());
     }
 
