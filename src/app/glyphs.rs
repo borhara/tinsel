@@ -2,8 +2,8 @@
 //! xterm.js draw them, so lines join across cells and rows whatever font the page uses, and
 //! a font without them can't knock the grid out of line.
 //!
-//! Straight lines and blocks are CSS backgrounds, a few dozen bytes a cell, as frames have a
-//! lot of them; curves, diagonals and dashes, of which there are few, are SVG.
+//! Straight and dashed lines and blocks are CSS backgrounds, a few dozen bytes a cell, as
+//! frames have a lot of them; curves and diagonals, of which there are few, are SVG.
 
 /// How `c` is drawn filling its cell, or `None` if the font should draw it.
 pub(super) enum Shape {
@@ -11,6 +11,8 @@ pub(super) enum Shape {
     Css(String),
     // SVG in a 1×1 viewBox
     Svg(String),
+    // a dashed line across: this many dashes to a cell, each this percent of its share
+    Dash(u8, u8),
 }
 
 // stroke widths in CSS pixels, independent of the cell size
@@ -82,8 +84,8 @@ pub(super) fn shape(c: char) -> Option<Shape> {
         '░' => shade(25),
         '▒' => shade(50),
         '▓' => shade(75),
-        '┄' => Shape::Svg(stroke("M0 .5H1", "stroke-dasharray=\"0.18 0.155\" ")),
-        '┈' => Shape::Svg(stroke("M0 .5H1", "stroke-dasharray=\"0.13 0.12\" ")),
+        '┄' => Shape::Dash(3, 54),
+        '┈' => Shape::Dash(4, 52),
         // rounded corners curve from the middle of one edge to the middle of the other
         '╭' => Shape::Svg(stroke("M1 .5Q.5 .5 .5 1", "")),
         '╮' => Shape::Svg(stroke("M0 .5Q.5 .5 .5 1", "")),
@@ -107,7 +109,7 @@ fn stroke(d: &str, extra: &str) -> String {
 /// How many of `available` cells of `c` in a row go into one box: all of them for a line
 /// across or a block, which are the same all along, and one at a time for anything else.
 pub(super) fn run(c: char, available: usize) -> usize {
-    if matches!(c, '─' | '━' | '▁'..='█' | '░' | '▒' | '▓') {
+    if matches!(c, '─' | '━' | '┄' | '┈' | '▁'..='█' | '░' | '▒' | '▓') {
         available
     } else {
         1
@@ -128,6 +130,12 @@ pub(super) fn drawn(c: char, shape: &Shape, n: usize) -> String {
     match shape {
         Shape::Css(layers) => format!(
             "{UNSEEN}{text}</span><span style=\"{cell};background:{layers};background-color:inherit\">{spaces}</span>"
+        ),
+        // a dash pattern repeats across the run, the same number of dashes to every cell
+        Shape::Dash(per_cell, on) => format!(
+            "{UNSEEN}{text}</span><span style=\"{cell};background:linear-gradient(90deg,currentColor {on}%,\
+             transparent 0) 0 50%/calc(100% / {}) {LIGHT}px repeat-x;background-color:inherit\">{spaces}</span>",
+            usize::from(*per_cell) * n
         ),
         Shape::Svg(svg) => format!(
             "{UNSEEN}{text}</span><span style=\"{cell};position:relative;background:inherit\">{spaces}<svg \
@@ -182,8 +190,8 @@ mod tests {
     }
 
     #[test]
-    fn curves_diagonals_and_dashes_are_svg_and_text_is_left_to_the_font() {
-        for c in ['╭', '╯', '╱', '┄'] {
+    fn curves_and_diagonals_are_svg_and_text_is_left_to_the_font() {
+        for c in ['╭', '╯', '╱'] {
             assert!(matches!(shape(c), Some(Shape::Svg(_))), "{c}");
         }
         for c in ['a', '●', '✧', '⣾', ' '] {
@@ -195,6 +203,12 @@ mod tests {
     fn rows_of_a_line_or_block_are_one_box_and_keep_their_text() {
         assert_eq!(run('─', 5), 5);
         assert_eq!(run('█', 3), 3);
+        assert_eq!(run('┈', 4), 4, "dashes too");
+        let dashes = drawn('┈', &shape('┈').unwrap(), 4);
+        assert!(
+            dashes.contains("calc(100% / 16)"),
+            "four dashes a cell, however long: {dashes}"
+        );
         assert_eq!(run('│', 5), 1, "a line down goes across one cell at a time");
         let edge = drawn('─', &shape('─').unwrap(), 5);
         assert!(
